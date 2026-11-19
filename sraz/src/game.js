@@ -2,7 +2,8 @@
 // Sraz — a quiz-conquest board game: capture fields by answering questions,
 // then clash with neighbours for their territory and topple their fortresses.
 const W = 1024, H = 768;
-const FONT = '"Pixelify Sans", monospace';
+const FONT = '"Rubik", "Segoe UI", Arial, sans-serif';
+const LOGO_FONT = '"Pixelify Sans", monospace';
 const SAVE_KEY = 'sraz.save.v1';
 
 const PALETTE = [
@@ -54,7 +55,7 @@ const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 function txt(scene, x, y, s, size, color = '#ffffff', extra = {}) {
     return scene.add.text(x, y, s, Object.assign({
-        fontFamily: FONT, fontSize: size + 'px', color, stroke: '#000000', strokeThickness: Math.max(2, size / 6),
+        fontFamily: FONT, fontStyle: '500', fontSize: size + 'px', color, stroke: '#000000', strokeThickness: Math.max(2, Math.round(size / 8)),
     }, extra));
 }
 
@@ -69,7 +70,7 @@ function button(scene, x, y, w, h, label, fn, opts = {}) {
     const c = scene.add.container(x, y);
     const g = scene.add.graphics();
     const t = scene.add.text(0, 0, label, {
-        fontFamily: FONT, fontSize: (opts.size || 24) + 'px', color: opts.color || '#ffffff', align: 'center',
+        fontFamily: FONT, fontStyle: '500', fontSize: (opts.size || 24) + 'px', color: opts.color || '#ffffff', align: 'center',
         stroke: '#000000', strokeThickness: 3, wordWrap: { width: w - 28 },
     }).setOrigin(0.5);
     c.add([g, t]);
@@ -115,8 +116,8 @@ function logo(scene, x, y, size) {
     const step = size * 0.78;
     letters.forEach((l, i) => {
         const lx = x + (i - 1.5) * step;
-        txt(scene, lx + 6, y + 6, l, size, '#000000', { strokeThickness: 0 }).setOrigin(0.5).setAlpha(0.5);
-        const t = txt(scene, lx, y, l, size, PALETTE[i].css, { strokeThickness: size / 9, fontStyle: 'bold' }).setOrigin(0.5);
+        txt(scene, lx + 6, y + 6, l, size, '#000000', { strokeThickness: 0, fontFamily: LOGO_FONT, fontStyle: 'bold' }).setOrigin(0.5).setAlpha(0.5);
+        const t = txt(scene, lx, y, l, size, PALETTE[i].css, { strokeThickness: size / 9, fontStyle: 'bold', fontFamily: LOGO_FONT }).setOrigin(0.5);
         scene.tweens.add({ targets: t, y: y - 8, duration: 700, yoyo: true, repeat: -1, delay: i * 140, ease: 'Sine.inOut' });
     });
 }
@@ -272,7 +273,7 @@ class GameScene extends Phaser.Scene {
 
         const hg = this.add.graphics();
         bevel(hg, 0, 0, W, 64, 0x14286a);
-        this.add.text(18, 32, 'SRAZ', { fontFamily: FONT, fontSize: '40px', color: '#ffd85a', stroke: '#8a1a10', strokeThickness: 6, fontStyle: 'bold' }).setOrigin(0, 0.5);
+        this.add.text(18, 32, 'SRAZ', { fontFamily: LOGO_FONT, fontSize: '40px', color: '#ffd85a', stroke: '#8a1a10', strokeThickness: 6, fontStyle: 'bold' }).setOrigin(0, 0.5);
         this.phaseT = txt(this, 150, 32, '', 24, '#bfe0ff').setOrigin(0, 0.5);
         this.roundT = txt(this, 676, 32, '', 22, '#ffffff').setOrigin(1, 0.5);
         button(this, 960, 32, 100, 42, 'Izlaz', () => this.scene.start('Title'), { size: 18, fill: 0x58202a });
@@ -394,7 +395,7 @@ class GameScene extends Phaser.Scene {
     }
 
     async banner(text, color = '#ffd85a', ms = 1300) {
-        const t = txt(this, BX, BY, text, 64, color, { strokeThickness: 10, fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(50).setScale(0.3);
+        const t = txt(this, BX, BY, text, 64, color, { strokeThickness: 8, fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(50).setScale(0.3);
         this.tweens.add({ targets: t, scale: 1, duration: 260, ease: 'Back.out' });
         await this.wait(ms);
         this.tweens.add({ targets: t, alpha: 0, duration: 200, onComplete: () => t.destroy() });
@@ -739,5 +740,5 @@ const game = new Phaser.Game({
 });
 // Make sure the font is ready before the first scene draws text.
 if (document.fonts && document.fonts.load) {
-    document.fonts.load('24px "Pixelify Sans"').then(() => game.scene.getScenes(true).forEach(s => s.scene.restart()));
+    Promise.all(['500 24px "Rubik"', 'bold 24px "Rubik"', 'bold 24px "Pixelify Sans"'].map(f => document.fonts.load(f, 'AaČčĆćŽžŠšĐđ'))).then(() => game.scene.getScenes(true).forEach(s => s.scene.restart()));
 }
