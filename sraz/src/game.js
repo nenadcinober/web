@@ -14,11 +14,11 @@ const PALETTE = [
 ];
 const NEUTRAL = 0x34406e;
 const LEVELS = [
-    { label: 'Lako', acc: 0.45, rel: 0.35, yr: 60, think: [2200, 4200] },
-    { label: 'Srednje', acc: 0.65, rel: 0.18, yr: 25, think: [1600, 3400] },
-    { label: 'Teško', acc: 0.86, rel: 0.07, yr: 8, think: [1100, 2600] },
+    { label: 'Lako', acc: 0.45, think: [2200, 4200] },
+    { label: 'Srednje', acc: 0.65, think: [1600, 3400] },
+    { label: 'Teško', acc: 0.86, think: [1100, 2600] },
 ];
-const NAMES = ['Ana', 'Marko', 'Ivana', 'Luka', 'Petra', 'Tomislav', 'Maja', 'Josip', 'Lucija', 'Ivan', 'Nika', 'Filip'];
+const NAMES = ['Nenad', 'Marko', 'Ivana', 'Luka', 'Petra', 'Tomislav', 'Maja', 'Josip', 'Lucija', 'Ivan', 'Nika', 'Filip'];
 const CPU_NAMES = ['Kompjuter', 'Procesor', 'Disketa', 'Turbo XT', 'Amiga', 'Modem'];
 
 // Hexagonal board of 19 towns, laid out roughly north (top) to south.
@@ -32,7 +32,7 @@ const TOWN_ROWS = [
 const HEX = 60, BX = 345, BY = 408;
 const CASTLES = { 2: ['Čakovec', 'Dubrovnik'], 3: ['Čakovec', 'Vukovar', 'Zadar'], 4: ['Čakovec', 'Virovitica', 'Dubrovnik', 'Zadar'] };
 const CAPTURE_VALUE = 200, CAPITAL_VALUE = 400, CASTLE_VALUE = 1000, CLASH_BONUS = 100, TOWERS = 3;
-const MC_TIME = 20, EST_TIME = 25;
+const MC_TIME = 20, EXTRA_QUESTIONS = 3;
 
 function loadSave() {
     try { return Object.assign({ best: 0, bestName: '' }, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); } catch (e) { return { best: 0, bestName: '' }; }
@@ -50,7 +50,6 @@ function shuffle(a) {
 }
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = a => a[Math.floor(Math.random() * a.length)];
-function gauss() { let u = 0, v = 0; while (!u) u = Math.random(); while (!v) v = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
 const fmt = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 
 function txt(scene, x, y, s, size, color = '#ffffff', extra = {}) {
@@ -143,7 +142,7 @@ class TitleScene extends Phaser.Scene {
             '1. OSVAJANJE — odaberi slobodan grad uz svoj teritorij i odgovori',
             '    na pitanje. Točan odgovor i grad je tvoj.',
             '2. SRAZ — napadni susjedni protivnički grad. Oba igrača odgovaraju',
-            '    na isto pitanje. Ako su oba u pravu, odlučuje procjena broja.',
+            '    na isto pitanje. Ako su oba u pravu, slijedi dodatno pitanje.',
             '3. UTVRDA ima tri kule. Tko je sruši, preuzima sav teritorij.',
             '4. Nakon zadnjeg kruga pobjeđuje igrač s najviše bodova.',
         ];
@@ -165,14 +164,17 @@ class SetupScene extends Phaser.Scene {
         backdrop(this);
         logo(this, W / 2, 70, 80);
         txt(this, W / 2, 140, 'Tko igra?', 30, '#bfe0ff').setOrigin(0.5);
+        // Player setup (names, types, levels, rounds) is remembered in the browser between visits.
         if (!this.registry.get('slots')) {
-            this.registry.set('slots', [
-                { name: 'Ana', type: 'human', level: 1 },
+            const saved = loadSave().setup;
+            const ok = saved && Array.isArray(saved.slots) && saved.slots.length === 4;
+            this.registry.set('slots', ok ? saved.slots : [
+                { name: 'Nenad', type: 'human', level: 1 },
                 { name: 'Kompjuter', type: 'cpu', level: 1 },
                 { name: 'Procesor', type: 'off', level: 1 },
                 { name: 'Disketa', type: 'off', level: 1 },
             ]);
-            this.registry.set('rounds', 4);
+            this.registry.set('rounds', ok && [3, 4, 5, 6].includes(saved.rounds) ? saved.rounds : 4);
         }
         this.slots = this.registry.get('slots');
         this.editing = -1;
@@ -225,6 +227,7 @@ class SetupScene extends Phaser.Scene {
         this.refresh();
     }
     refresh() {
+        if (this.editing < 0) this.remember();
         this.slots.forEach((s, i) => {
             const r = this.rows[i];
             const off = s.type === 'off';
@@ -241,8 +244,12 @@ class SetupScene extends Phaser.Scene {
         const active = this.slots.filter(s => s.type !== 'off').length;
         this.warn.setText(active < 2 ? 'Potrebna su barem dva igrača.' : 'Klikni ime da ga promijeniš.');
     }
+    remember() {
+        writeSave(Object.assign(loadSave(), { setup: { slots: this.slots, rounds: this.registry.get('rounds') } }));
+    }
     start() {
         this.stopEdit();
+        this.remember();
         const players = this.slots.map((s, i) => ({ ...s, slot: i })).filter(s => s.type !== 'off');
         if (players.length < 2) return;
         this.scene.start('Game', { players, rounds: this.registry.get('rounds') });
@@ -256,7 +263,7 @@ class GameScene extends Phaser.Scene {
             id: i, name: p.name, type: p.type, level: p.level, color: PALETTE[p.slot], alive: true,
         }));
         this.rounds = data.rounds;
-        this.qDeck = []; this.eDeck = [];
+        this.qDeck = [];
         this.keyHandler = null; this.clickHandler = null;
         this.dead = false; this.current = null; this.allowed = null;
     }
@@ -388,12 +395,6 @@ class GameScene extends Phaser.Scene {
         const order = shuffle([0, 1, 2, 3]);
         return { k, q, answers: order.map(i => a[i]), correct: order.indexOf(0) };
     }
-    nextE() {
-        if (!this.eDeck.length) this.eDeck = shuffle(ESTIMATES.slice());
-        const [k, q, v, u] = this.eDeck.pop();
-        return { k, q, v, u };
-    }
-
     async banner(text, color = '#ffd85a', ms = 1300) {
         const t = txt(this, BX, BY, text, 64, color, { strokeThickness: 8, fontStyle: 'bold', align: 'center' }).setOrigin(0.5).setDepth(50).setScale(0.3);
         this.tweens.add({ targets: t, scale: 1, duration: 260, ease: 'Back.out' });
@@ -464,19 +465,14 @@ class GameScene extends Phaser.Scene {
         Sound.sfx('clash');
         this.say(`${att.name} napada grad ${f.name} (${def.name})!`);
         await this.banner(`${att.name} ⚔ ${def.name}`, '#ffffff', 1100);
-        const [a, d] = await this.askMC(this.nextQ(), [att, def], `SRAZ za ${f.name}: ${att.name} protiv ${def.name}`);
-        let attWins;
-        if (!a) attWins = false;
-        else if (!d) attWins = true;
-        else {
-            this.say('Oba odgovora su točna — odlučuje procjena!');
+        let [a, d] = await this.askMC(this.nextQ(), [att, def], `SRAZ za ${f.name}: ${att.name} protiv ${def.name}`);
+        // Both right: extra questions until one of them slips; after the last one the defender holds.
+        for (let extra = 1; a && d && extra <= EXTRA_QUESTIONS; extra++) {
+            this.say('Oba odgovora su točna — dodatno pitanje!');
             await this.wait(1100);
-            const e = this.nextE();
-            const [ga, gd] = await this.askEst(e, [att, def]);
-            const da = ga == null ? Infinity : Math.abs(ga - e.v);
-            const dd = gd == null ? Infinity : Math.abs(gd - e.v);
-            attWins = da < dd;
+            [a, d] = await this.askMC(this.nextQ(), [att, def], `DODATNO PITANJE ${extra}/${EXTRA_QUESTIONS} · ${f.name}`);
         }
+        const attWins = a && !d;
         if (!attWins) {
             if (d) f.value += CLASH_BONUS;
             Sound.sfx('hold'); this.flash(f, def.color.c);
@@ -636,62 +632,6 @@ class GameScene extends Phaser.Scene {
         return res;
     }
 
-    async askEst(e, answerers) {
-        const ov = this.overlay('PROCJENA — bliži broj pobjeđuje', e.k);
-        ov.add(txt(this, W / 2, 210, e.q, 30, '#ffffff', { align: 'center', wordWrap: { width: 840 }, strokeThickness: 5 }).setOrigin(0.5));
-        const dg = this.add.graphics();
-        bevel(dg, 312, 270, 400, 64, 0x050a20);
-        ov.add(dg);
-        const disp = txt(this, W / 2, 302, '', 40, '#50ff70').setOrigin(0.5);
-        ov.add(disp);
-        let val = '';
-        const show = (hidden) => disp.setText((hidden ? '•'.repeat(val.length) : fmt(val)) + (e.u ? ` ${e.u}` : ''));
-        const keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '←', '0', 'OK'];
-        let press = null;
-        keys.forEach((k, i) => {
-            const b = button(this, 392 + (i % 3) * 120, 380 + Math.floor(i / 3) * 62, 108, 54, k, () => press && press(k), { size: 26, fill: k === 'OK' ? 0x2a8a40 : 0x2448a8 });
-            ov.add(b);
-        });
-        const guesses = [];
-        for (const p of answerers) {
-            val = ''; show(false);
-            ov.who.setText(p.type === 'cpu' ? `${p.name} procjenjuje…` : `Upisuje: ${p.name}  (brojke, Enter)`).setColor(p.color.css);
-            const v = await this.collect(ov, p, EST_TIME, finish => {
-                press = k => {
-                    if (k === 'OK') { if (val) finish(parseInt(val, 10)); }
-                    else if (k === '←') val = val.slice(0, -1);
-                    else if (val.length < 7) val = (val + k).replace(/^0+(?=\d)/, '');
-                    show(false);
-                };
-                this.keyHandler = ev => {
-                    if (/^[0-9]$/.test(ev.key)) press(ev.key);
-                    else if (ev.key === 'Backspace') press('←');
-                    else if (ev.key === 'Enter') press('OK');
-                };
-            }, () => this.cpuGuess(e, p));
-            press = null;
-            guesses.push(v);
-            if (v != null && p.type === 'cpu') val = String(v);
-            show(answerers.length > 1);
-            ov.who.setText(v == null ? `${p.name}: isteklo vrijeme!` : `${p.name}: broj upisan.`);
-            await this.wait(700);
-        }
-        ov.bar.clear();
-        disp.setText(`${fmt(e.v)}${e.u ? ' ' + e.u : ''}`).setColor('#ffd85a');
-        const diffs = guesses.map(g => g == null ? Infinity : Math.abs(g - e.v));
-        const lines = answerers.map((p, i) => guesses[i] == null ? `${p.name}: —` : `${p.name}: ${fmt(guesses[i])} (razlika ${fmt(diffs[i])})`);
-        ov.who.setColor('#ffffff').setText(lines.join('     '));
-        Sound.sfx(diffs[0] < diffs[1] ? 'right' : 'wrong');
-        await this.waitOrClick(3000);
-        ov.destroy();
-        return guesses;
-    }
-    cpuGuess(e, p) {
-        const lv = LEVELS[p.level];
-        const yearLike = !e.u && e.v > 400 && e.v < 2100 && /godin/.test(e.q);
-        const g = yearLike ? e.v + gauss() * lv.yr : e.v * (1 + gauss() * lv.rel);
-        return Math.max(0, Math.round(g));
-    }
     waitOrClick(ms) {
         return new Promise(res => {
             let done = false;
@@ -722,7 +662,7 @@ class EndScene extends Phaser.Scene {
         const s = loadSave();
         const bestHuman = res.find(r => r.human);
         if (bestHuman && bestHuman.score > s.best) {
-            writeSave({ best: bestHuman.score, bestName: bestHuman.name });
+            writeSave(Object.assign(s, { best: bestHuman.score, bestName: bestHuman.name }));
             txt(this, W / 2, 620, `Novi rekord: ${fmt(bestHuman.score)} bodova!`, 26, '#ffd85a').setOrigin(0.5);
         }
         button(this, W / 2 - 170, 700, 300, 64, 'IGRAJ PONOVO', () => this.scene.start('Setup'), { size: 28, fill: 0xb83a2a });
