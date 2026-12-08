@@ -30,6 +30,7 @@ class GameScene extends Phaser.Scene {
         this.plats.push({ type: 'ground', x: VW / 2, y: 0, w: 4000, vx: 0 });
         this.top = 0; this.lastX = VW / 2; this.nextFoeY = -3600;
         this.bonus = 0; this.best = 0; this.score = 0;
+        if (window.Leaderboard) Leaderboard.start('dudek-jump');
         this.over = false; this.paused = false; this.killer = null;
 
         this.p = { x: VW / 2, y: 0, vx: 0, vy: -JUMP, face: 1, state: 'play', t: 0, throwT: 0, landT: 0 };
@@ -382,6 +383,7 @@ class GameScene extends Phaser.Scene {
         Sound.play(this.p.state === 'dead' ? 'gameover' : 'fall');
         const prev = hiScore(), isNew = this.score > prev, best = Math.max(prev, this.score);
         hiScore(this.score);
+        if (window.Leaderboard) Leaderboard.gameOver({ game: 'dudek-jump', score: this.score });
 
         const g = this.add.graphics().setScrollFactor(0).setDepth(70);
         const w = 560, h = 330, x = VW / 2 - w / 2, y = VH / 2 - h / 2;

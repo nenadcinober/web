@@ -252,6 +252,7 @@ class SetupScene extends Phaser.Scene {
         this.remember();
         const players = this.slots.map((s, i) => ({ ...s, slot: i })).filter(s => s.type !== 'off');
         if (players.length < 2) return;
+        if (window.Leaderboard) Leaderboard.start('sraz');
         this.scene.start('Game', { players, rounds: this.registry.get('rounds') });
     }
 }
@@ -661,6 +662,7 @@ class EndScene extends Phaser.Scene {
         });
         const s = loadSave();
         const bestHuman = res.find(r => r.human);
+        if (bestHuman && window.Leaderboard) Leaderboard.gameOver({ game: 'sraz', score: bestHuman.score, name: bestHuman.name });
         if (bestHuman && bestHuman.score > s.best) {
             writeSave(Object.assign(s, { best: bestHuman.score, bestName: bestHuman.name }));
             txt(this, W / 2, 620, `Novi rekord: ${fmt(bestHuman.score)} bodova!`, 26, '#ffd85a').setOrigin(0.5);

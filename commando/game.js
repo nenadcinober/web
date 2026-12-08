@@ -344,6 +344,8 @@ class GameScene extends Phaser.Scene {
     this.levelIdx = d.level || 0;
     this.L = LEVELS[this.levelIdx];
     this.score = d.score || 0;
+    // A run starts at zero; later missions carry the score over.
+    if (!this.score && window.Leaderboard) Leaderboard.start('commando');
     this.lives = d.lives ?? 3;
     this.grenades = d.grenades ?? 5;
   }
@@ -1009,6 +1011,7 @@ class OverScene extends Phaser.Scene {
     txt(this, W / 2, 230, 'KRAJ IGRE', 84, '#ff6a5a', { strokeThickness: 10 }).setOrigin(0.5);
     txt(this, W / 2, 330, `Misija nije uspjela: ${LEVELS[d.level].short}`, 26, '#dddddd').setOrigin(0.5);
     txt(this, W / 2, 380, `Bodovi: ${d.score}`, 30, '#ffe28a').setOrigin(0.5);
+    if (window.Leaderboard) Leaderboard.gameOver({ game: 'commando', score: d.score });
     const go = txt(this, W / 2, 520, 'ENTER ili klik — pokušaj ponovno ovu misiju', 24, '#ffffff').setOrigin(0.5);
     txt(this, W / 2, 570, 'ESC — glavni izbornik', 20, '#999999').setOrigin(0.5);
     this.tweens.add({ targets: go, alpha: 0.25, duration: 500, yoyo: true, repeat: -1 });
@@ -1047,6 +1050,7 @@ class VictoryScene extends Phaser.Scene {
     txt(this, W / 2, 650, 'Kolovoz 1995. — Marko je podigao hrvatsku zastavu na kninskoj tvrđavi.', 20, '#ffffff').setOrigin(0.5);
     txt(this, W / 2, 680, 'Hvala svim hrvatskim braniteljima.', 20, '#cccccc').setOrigin(0.5);
     txt(this, W / 2, 715, `Bodovi: ${d.score}`, 24, '#ffe28a').setOrigin(0.5);
+    if (window.Leaderboard) Leaderboard.gameOver({ game: 'commando', score: d.score });
     txt(this, W / 2, 748, 'ENTER — glavni izbornik', 16, '#999999').setOrigin(0.5);
     Sfx.win();
     this.time.delayedCall(1500, () => {

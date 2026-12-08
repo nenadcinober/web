@@ -88,6 +88,7 @@ class TitleScene extends Phaser.Scene {
         Sound.init();
         Sound.play('coin');
         this.registry.set('state', newGameState());
+        if (window.Leaderboard) Leaderboard.start('super-draz');
         this.cameras.main.fadeOut(400, 0, 0, 0);
         this.time.delayedCall(420, () => this.scene.start('Story'));
     }
@@ -152,6 +153,7 @@ class GameOverScene extends Phaser.Scene {
     create() {
         const st = this.registry.get('state');
         hiScore(st.score);
+        if (window.Leaderboard) Leaderboard.gameOver({ game: 'super-draz', score: st.score });
         Sound.stopMusic();
         Sound.play('gameover');
         this.cameras.main.setBackgroundColor('#1a1210');
@@ -173,6 +175,7 @@ class EndingScene extends Phaser.Scene {
     create() {
         const st = this.registry.get('state');
         const best = hiScore(st.score);
+        if (window.Leaderboard) Leaderboard.gameOver({ game: 'super-draz', score: st.score });
         this.add.image(0, 0, 'bgfar_village').setOrigin(0, 0);
         this.add.image(-900, 0, 'bgnear_village').setOrigin(0, 0);
         groundStrip(this, 'village');

@@ -122,6 +122,7 @@ class TitleScene extends Phaser.Scene {
 
         const start = () => {
             Sound.init(); Sound.music(true); Sound.sfx('select');
+            if (window.Leaderboard) Leaderboard.start('kungfu');
             this.scene.start('Stage', { stage: 0, loop: 0, score: 0, lives: 3 });
         };
         this.input.keyboard.on('keydown', e => {
@@ -185,6 +186,7 @@ class GameOverScene extends Phaser.Scene {
     create() {
         const run = this.run, D = OPPONENTS[run.stage];
         const hi = saveHi(run.score);
+        if (window.Leaderboard) Leaderboard.gameOver({ game: 'kungfu', score: run.score });
         const v = canvas(this, 1);
         cardBackdrop(v.g);
         drawFighter(v.g, OOLONG, POSES.down, 104, 156, 1);
@@ -201,7 +203,7 @@ class GameOverScene extends Phaser.Scene {
         this.time.delayedCall(600, () => {
             this.input.keyboard.on('keydown', e => {
                 if (e.code === 'Escape') return this.scene.start('Title');
-                if (e.code === 'Space' || e.code === 'Enter') { Sound.music(true); this.scene.start('Stage', { stage: 0, loop: 0, score: 0, lives: 3 }); }
+                if (e.code === 'Space' || e.code === 'Enter') { Sound.music(true); if (window.Leaderboard) Leaderboard.start('kungfu'); this.scene.start('Stage', { stage: 0, loop: 0, score: 0, lives: 3 }); }
             });
         });
     }

@@ -18,6 +18,14 @@ const Save = {
 const toggleMute = () => Save.set('muted', Sound.toggleMute());
 
 // Records the best score of a finished run; returns true when it beat the stored record.
+// Each player's score gets its own chance at the online boards, best first.
+function submitScores(scores) {
+    if (!window.Leaderboard) return;
+    (async () => {
+        for (const score of [...scores].sort((a, b) => b - a)) await Leaderboard.gameOver({ game: 'double-dragon2', score });
+    })();
+}
+
 function recordScore(scores) {
     const best = Math.max(0, ...scores), prev = Save.get('hiscore', 0);
     if (best <= prev) return false;
@@ -116,6 +124,7 @@ class TitleScene extends Phaser.Scene {
         if (this.started) return;
         this.started = true;
         Sound.init(); Sound.play('select');
+        if (window.Leaderboard) Leaderboard.start('double-dragon2');
         const players = [{ char: 'dudek', lives: 2, score: 0, out: false }];
         if (sel === 1) players.push({ char: 'regica', lives: 2, score: 0, out: false });
         this.scene.start('Story', { stage: 0, players, twoP: sel === 1 });
@@ -658,6 +667,7 @@ class GameOverScene extends Phaser.Scene {
         txt(this, GAME_W / 2, 104, Stages.LIST[data.stage].name + ' - ' + Stages.LIST[data.stage].title, 8, '#c0c0c0').setOrigin(0.5);
         data.scores.forEach((sc, i) => txt(this, GAME_W / 2, 132 + i * 16, `${i + 1}. IGRAČ  ${String(sc).padStart(6, '0')}`, 8, '#f0d040').setOrigin(0.5));
         if (recordScore(data.scores)) txt(this, GAME_W / 2, 176, 'NOVI REKORD!', 8, '#80f0a0').setOrigin(0.5);
+        submitScores(data.scores);
         Sound.music('gameover');
         this.ctrls = [new Controller(this, 0, 'solo'), new Controller(this, 1, 'p2')];
         this.t0 = this.time.now;
@@ -689,6 +699,7 @@ class EndingScene extends Phaser.Scene {
         });
         data.players.forEach((p, i) => txt(this, 8 + i * 210, 4, `${i + 1}. ${String(p.score).padStart(6, '0')}`, 8, '#f0d040'));
         if (recordScore(data.players.map(p => p.score))) txt(this, GAME_W / 2, 18, 'NOVI REKORD!', 8, '#80f0a0').setOrigin(0.5);
+        submitScores(data.players.map(p => p.score));
         this.ctrl = new Controller(this, 0, 'solo');
         this.t0 = this.time.now;
     }

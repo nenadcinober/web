@@ -415,6 +415,7 @@ class RaceScene extends Phaser.Scene {
     this.track.resetCars(mulberry32((Math.random() * 1e9) | 0));
     this.position = 0; this.playerX = 0; this.speed = 0;
     this.timeLeft = START_TIME; this.score = 0; this.stage = 0;
+    if (window.Leaderboard) Leaderboard.start('gruntovec-run');
     this.countdown = 3; this.lastCount = 4; this.lastBeep = 99; this.hurried = {};
     this.state = 'countdown'; this.stateTimer = 0;
     this.titleC.setVisible(false);
@@ -603,6 +604,7 @@ class RaceScene extends Phaser.Scene {
         this.state = 'over';
         this.showMessage(done ? 'CILJ! KOPRIVNICA' : 'VREME JE ISTEKLO!',
           `Bodovi: ${Math.floor(this.score)}   •   SPACE za novu vožnju`, Infinity);
+        if (window.Leaderboard) Leaderboard.gameOver({ game: 'gruntovec-run', score: Math.floor(this.score) });
       }
     }
   }
