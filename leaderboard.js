@@ -1,4 +1,4 @@
-// Daily / monthly / yearly top-10 boards shared by the games on cinober.com.
+// Daily / monthly / yearly / all-time top-10 boards shared by the games on cinober.com.
 // Scores live in the site's Cloudflare Worker (D1). Plain DOM, no dependencies:
 //
 //   Leaderboard.start('kungfu')  -> call when a new run starts: gets the
@@ -17,13 +17,13 @@
   })();
   const NAME_KEY = 'cinober.leaderboard.name';
   const SIZE = 10;
-  const PERIODS = [['day', 'Danas'], ['month', 'Ovaj mjesec'], ['year', 'Ova godina']];
+  const PERIODS = [['day', 'Danas'], ['month', 'Ovaj mjesec'], ['year', 'Ova godina'], ['all', 'Svih vremena']];
 
   const css = `
 .lb-overlay{position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;
   background:rgba(0,0,0,.72);font:16px/1.35 'Trebuchet MS','Segoe UI',sans-serif;color:#f4ead2}
 .lb-box{background:#1d1510;border:3px solid #e8b53a;border-radius:10px;box-shadow:0 10px 40px rgba(0,0,0,.6);
-  padding:22px 26px;max-width:min(920px,94vw);max-height:92vh;overflow:auto;text-align:center}
+  padding:22px 26px;max-width:min(1120px,96vw);max-height:92vh;overflow:auto;text-align:center}
 .lb-title{font-size:26px;font-weight:bold;color:#ffd23f;margin:0 0 6px;letter-spacing:1px;text-transform:uppercase}
 .lb-sub{margin:0 0 16px;color:#d9c9a3}
 .lb-score{font-size:34px;font-weight:bold;color:#fff;margin:4px 0 12px}
@@ -34,8 +34,10 @@
   background:#e8b53a;color:#1d1510}
 .lb-btn.lb-ghost{background:transparent;color:#e8b53a}
 .lb-btn:focus-visible{outline:3px solid #fff}
-.lb-boards{display:flex;gap:16px;flex-wrap:wrap;justify-content:center;text-align:left}
-.lb-board{background:#2a1f17;border-radius:8px;padding:10px 12px;min-width:230px;flex:1}
+.lb-boards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;text-align:left}
+@media (max-width:1040px){.lb-boards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:540px){.lb-boards{grid-template-columns:1fr}}
+.lb-board{background:#2a1f17;border-radius:8px;padding:10px 12px;min-width:0}
 .lb-board h3{margin:0 0 6px;font-size:17px;color:#ffd23f;text-align:center}
 .lb-board ol{margin:0;padding:0;list-style:none}
 .lb-board li{display:flex;gap:8px;padding:2px 4px;border-radius:4px}
@@ -171,7 +173,7 @@
     if (!token) return null;   // no run token: the Worker would refuse the score
     let boards;
     try { boards = await getBoards(game); } catch (e) { return null; }   // offline: just let the game go on
-    const hits = PERIODS.filter(([k]) => makes(boards[k] || [], score)).map(([, l]) => l.toLowerCase());
+    const hits = PERIODS.filter(([k]) => boards[k] && makes(boards[k], score)).map(([, l]) => l.toLowerCase());
     if (!hits.length) return null;
 
     return modal((box, close) => {
@@ -231,7 +233,7 @@
   function button(game, title) {
     style();
     const b = el('button', 'lb-open', '🏆 Ljestvica');
-    b.title = 'Dnevna, mjesečna i godišnja ljestvica najboljih';
+    b.title = 'Ljestvice najboljih: danas, ovaj mjesec, ova godina i svih vremena';
     b.onclick = () => { b.blur(); show(game, title); };
     const add = () => document.body.appendChild(b);
     if (document.body) add(); else document.addEventListener('DOMContentLoaded', add);
