@@ -9,7 +9,7 @@
 // the id back (disconnect() keeps the data channel), so the next two can meet. A private room
 // is the same with the room code in the id.
 
-const LOBBY = 'cinober-football-v1-';         // new version when messages change, so old pages do not meet new ones
+const LOBBY = 'cinober-football-v2-';         // new version when messages change, so old pages do not meet new ones
 const NO_SERVER = 'Ne mogu do servera za spajanje.\nProvjeri vezu i pokušaj ponovo.';
 const CONNECT_MS = 12000, SILENCE_MS = 12000;
 
@@ -19,17 +19,18 @@ const Net = {
   searching: false,
   playing: false,
   rtt: 0,                                     // smoothed round trip, ms
-  on: {},                                     // status(text) ready(role) fail(text) data(message) close()
+  on: {},                                     // status(text) ready({ role, team }) fail(text) data(message) close()
 
   emit(name, arg) { if (this.on[name]) this.on[name](arg); },
 
-  start(room) {
+  start(room, team) {
     this.leave();
     if (typeof Peer === 'undefined') {        // the library did not load
       this.emit('fail', NO_SERVER);
       return;
     }
     this.room = room;
+    this.team = team;                         // each side tells the other which one it plays
     this.lobby = LOBBY + (room || 'public');
     this.searching = true;
     this.claim();
@@ -61,9 +62,9 @@ const Net = {
           setTimeout(() => conn.close(), 300);
           return;
         }
-        conn.send({ t: 'hello' });
+        conn.send({ t: 'hello', team: this.team });
         peer.disconnect();
-        this.begin('host', conn);
+        this.begin('host', conn, conn.metadata && conn.metadata.team);
       });
     });
   },
@@ -74,13 +75,14 @@ const Net = {
     const peer = this.open();
     peer.on('open', () => {
       // unordered: a late snapshot must not hold up the newer ones behind it
-      const conn = peer.connect(this.lobby, { serialization: 'json', reliable: false });
+      const conn = peer.connect(this.lobby, { serialization: 'json', reliable: false, metadata: { team: this.team } });
       const late = setTimeout(() => { if (peer === this.peer && !this.playing) this.retry(); }, CONNECT_MS);
       conn.on('data', d => {
         if (this.playing || peer !== this.peer) return;
+        if (d.t !== 'busy' && d.team === undefined) return;       // overtook the hello
         clearTimeout(late);
         if (d.t === 'busy') this.retry();
-        else this.begin('guest', conn);
+        else this.begin('guest', conn, d.team);
       });
     });
   },
@@ -94,7 +96,7 @@ const Net = {
     setTimeout(() => { if (!this.peer) this.claim(); }, 600 + Math.random() * 900);
   },
 
-  begin(role, conn) {
+  begin(role, conn, team) {
     Object.assign(this, { playing: true, searching: false, conn, rtt: 0, heard: performance.now() });
     conn.on('data', d => {
       if (conn !== this.conn) return;
@@ -111,9 +113,9 @@ const Net = {
     // timers go on in a background tab, where the game itself stands still
     this.beat = setInterval(() => {
       if (performance.now() - this.heard > SILENCE_MS) lost();
-      else this.send({ t: 'ping', at: performance.now() });
+      else this.send({ t: 'ping', at: performance.now(), team: this.team });     // in case the hello was lost
     }, 1000);
-    this.emit('ready', role);
+    this.emit('ready', { role, team });
   },
 
   lost() {

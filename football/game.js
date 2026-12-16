@@ -4,7 +4,7 @@ const STEP_MS = 1000 / 60;
 const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
-const RADAR = { x: 706, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
+const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
 const ACTION_KEYS = { pass: ['X', 'J'], shoot: ['C', 'K'] };
 
 // Fingers on the screen, in game coordinates. Phaser drops moves that leave the canvas, but on
@@ -27,19 +27,23 @@ function trackFingers(el) {
 class MatchScene extends Phaser.Scene {
   constructor() { super('match'); }
 
-  init({ mode, number = 1 }) {
-    this.mode = mode;                         // cpu | host | guest
-    this.number = number;
+  // mode: cpu | host | guest; teams: the two sides, the one on the left first; contest: 'league' or 'cup' if
+  // this match belongs to one
+  init({ mode, teams, contest = null, number = 1 }) {
+    Object.assign(this, { mode, contest, number, teams: teams.map(id => TEAMS[id]) });
   }
 
   create() {
     Sound.use(this.sound);
     paintPitch(this);
     const send = d => Net.send(d);
-    this.match = this.mode === 'host' ? new HostMatch(this.number, send)
-      : this.mode === 'guest' ? new GuestMatch(this.number, send) : new CpuMatch(this.registry.get('level') ?? 1);
+    const squads = this.teams.map(t => t.players);
+    this.match = this.mode === 'host' ? new HostMatch(this.number, squads, send)
+      : this.mode === 'guest' ? new GuestMatch(this.number, squads, send) : new CpuMatch(Save.level, squads, this.contest === 'cup');
     this.sim = this.match.sim;
     this.you = this.match.you;
+    this.outfits = dressPlayers(this, this.sim.players, this.teams);
+    this.scorers = [];                        // [team, name] for every goal
     this.leaving = false;
     this.agreed = [false, false];             // to a rematch: you, and the other player
     this.gone = false;                        // the other player has left
@@ -61,15 +65,20 @@ class MatchScene extends Phaser.Scene {
     this.ballG = this.add.graphics();
     this.unpainted = runningPictures(this.sim.players);
     this.markerG = this.add.graphics().setDepth(4000);
+    this.nameText = hudText(this, 0, 0, '', 15).setScrollFactor(1).setDepth(4001).setStroke('#101522', 4);
 
     this.cameras.main.setBounds(PITCH_TEX_X, 0, PITCH_L - 2 * PITCH_TEX_X, VIEW_H);
     this.camX = this.sim.ball.x;
+    this.crowd = crowdRows(this);
 
     this.createHud();
     this.createControls();
-    if (this.mode === 'cpu') return;
+    if (this.mode === 'cpu') {
+      this.showBanner(`${this.teams[0].name}\n${this.teams[1].name}`, 52, 2000, this.you);
+      return;
+    }
     Net.on = { data: d => this.onMessage(d), close: () => this.onLeft() };
-    this.showBanner(`TI SI ${TEAMS[this.you].name}`, 56, 2500, this.you);
+    this.showBanner(`TI SI ${this.teams[this.you].name}`, 56, 2500, this.you);
     if (!Net.playing) this.onLeft();
   }
 
@@ -82,7 +91,7 @@ class MatchScene extends Phaser.Scene {
 
   toMenu() { this.leaveTo('menu'); }
 
-  restart(number = this.number) { this.leaveTo('match', { mode: this.mode, number }); }
+  restart(number = this.number) { this.leaveTo('match', { mode: this.mode, teams: this.teams.map(t => t.id), number }); }
 
   // ---- the other player ----
 
@@ -108,7 +117,7 @@ class MatchScene extends Phaser.Scene {
   }
 
   endLabel() {
-    const to = this.gone ? 'izbornik' : 'nova utakmica';
+    const to = this.gone ? 'izbornik' : this.contest ? 'nastavi' : 'nova utakmica';
     return this.touch ? `Dodir: ${to}` : `X ili C: ${to}`;
   }
 
@@ -122,7 +131,7 @@ class MatchScene extends Phaser.Scene {
       : 'Strelice / WASD · X: dodaj (drži za visoku), bez lopte mijenja igrača\nC: udari (drži za jače), bez lopte klizi · Esc: izbornik', 16);
     this.hintFading = false;
     this.notice = hudText(this, VIEW_W / 2, 420, 'ČEKAM PROTIVNIKA…', 34).setVisible(false);
-    this.pingText = hudText(this, VIEW_W - 14, 24, '', 17).setOrigin(1, 0.5);
+    this.pingText = hudText(this, 14, 84, '', 17).setOrigin(0, 0.5);
     this.panel = this.panelNote = null;
     this.add.rectangle(RADAR.x, RADAR.y, RADAR.w, RADAR.h, 0x1f6b2c, 0.85).setOrigin(0).setStrokeStyle(2, 0xffffff, 0.8)
       .setScrollFactor(0).setDepth(4990);
@@ -131,8 +140,9 @@ class MatchScene extends Phaser.Scene {
   }
 
   showScore() {
-    const [a, b] = this.sim.score;
-    this.scoreText.setText(`${TEAMS[0].name}  ${a} : ${b}  ${TEAMS[1].name}`);
+    const { score: [a, b], shootout } = this.sim;
+    const penalties = shootout ? ` (${shootout.goals.join(':')})` : '';
+    this.scoreText.setText(`${this.teams[0].name}  ${a} : ${b}${penalties}  ${this.teams[1].name}`);
   }
 
   createControls() {
@@ -275,12 +285,28 @@ class MatchScene extends Phaser.Scene {
     if (e.type === 'kick' && !this.hintFading) this.showHint(this.hint.text);
     if (e.type === 'goal') {
       this.showScore();
-      this.showBanner('GOOOL!', 110, 2200, e.team);
+      throwConfetti(this, this.outfits[e.team].colors, 2200);
+      this.showBanner(`GOOOL!\n${this.creditGoal(e)}`, 80, 1500, e.team);
+    } else if (e.type === 'penalty') {
+      this.showScore();
+      this.showBanner(e.scored ? 'GOL!' : 'PROMAŠAJ!', 80, 1500, e.scored ? e.team : 1 - e.team);
+    } else if (e.type === 'shootout') {
+      this.showBanner('JEDANAESTERCI', 70, 3500, this.you);
     } else if (e.type === 'out') {
       this.showBanner(BANNERS[e.kind], 60, 1100, e.team);
       if (e.kind === 'penalty') this.showHint(e.team === this.you ? `Smjer gore / dolje bira kut, ${this.touch ? 'UDARI' : 'C'} puca` : 'Drži gore ili dolje: tamo će se baciti vratar');
     } else if (e.type === 'half') this.showBanner('POLUVRIJEME', 80, 3500, this.you);
     else if (e.type === 'full') this.showResult();
+  }
+
+  // the scorer's name; an own goal counts for nobody
+  creditGoal({ team, by }) {
+    const man = this.sim.players[by];
+    if (!man) return '';
+    const { name } = this.teams[man.team].players[man.role];
+    if (man.team !== team) return `${name} (autogol)`;
+    this.scorers.push([this.teams[team].id, name]);
+    return name;
   }
 
   showBanner(label, size, ms, team) {
@@ -299,7 +325,13 @@ class MatchScene extends Phaser.Scene {
   }
 
   showResult() {
-    const us = this.sim.score[this.you], them = this.sim.score[1 - this.you];
+    const { score, shootout } = this.sim, deciding = shootout ? shootout.goals : score;
+    const us = deciding[this.you], them = deciding[1 - this.you];
+    if (this.contest) {                       // saved at once, so that leaving now changes nothing
+      finishRound(Save[this.contest], score.slice(), shootout && shootout.goals.slice(), this.scorers);
+      Save.write();
+    }
+    if (us > them) throwConfetti(this, this.outfits[this.you].colors, 5000);
     this.showPanel(us > them ? 'POBJEDA!' : us < them ? 'PORAZ' : 'NERIJEŠENO', us < them ? PALE : GOLD, this.endLabel());
     this.tryRematch();
   }
@@ -311,7 +343,7 @@ class MatchScene extends Phaser.Scene {
     this.panel = this.add.container(VIEW_W / 2, VIEW_H / 2, [
       this.add.rectangle(0, 0, 640, 230, 0x101522, 0.85).setStrokeStyle(4, 0xffffff, 0.9),
       hudText(this, 0, -50, title, title.length > 12 ? 50 : 76, color),
-      hudText(this, 0, 22, this.scoreText.text, 30),
+      hudText(this, 0, 22, this.scoreText.text, 28),
       this.panelNote,
     ]).setScrollFactor(0).setDepth(5001);
   }
@@ -324,6 +356,7 @@ class MatchScene extends Phaser.Scene {
     else if (this.rematch) {
       this.rematch = false;
       if (this.gone) this.toMenu();
+      else if (this.contest) this.leaveTo('season', { kind: this.contest });
       else if (this.mode === 'cpu') this.restart();
       else {
         this.agreed[0] = true;
@@ -335,16 +368,17 @@ class MatchScene extends Phaser.Scene {
 
   // minutes as in a real match: each half counts 45
   showClock() {
-    const { half, clock } = this.sim, min = Math.min(45, Math.floor(clock / HALF_STEPS * 45));
-    const str = `${half}. POLUVRIJEME  ${(half - 1) * 45 + min}'${clock > HALF_STEPS ? '+' : ''}`;
+    const { half, clock, shootout } = this.sim, min = Math.min(45, Math.floor(clock / HALF_STEPS * 45));
+    const str = shootout ? 'JEDANAESTERCI' : `${half}. POLUVRIJEME  ${(half - 1) * 45 + min}'${clock > HALF_STEPS ? '+' : ''}`;
     if (this.clockText.text !== str) this.clockText.setText(str);
   }
 
   // follow the ball, looking ahead of it and towards the goal under attack
   moveCamera() {
     const { ball, owner, lastTeam } = this.sim;
+    const party = this.sim.party();
     const ahead = owner >= 0 ? this.sim.dirs[lastTeam] * 110 : clamp(ball.vx * 16, -170, 170);
-    this.camX += (ball.x + ahead - this.camX) * 0.06;
+    this.camX += ((party ? party.hero.x : ball.x + ahead) - this.camX) * 0.06;
     this.camX = clamp(this.camX, PITCH_TEX_X + VIEW_W / 2, PITCH_L - PITCH_TEX_X - VIEW_W / 2);
   }
 
@@ -353,13 +387,18 @@ class MatchScene extends Phaser.Scene {
     const mix = (from, to) => from + (to - from) * t;
     this.cameras.main.scrollX = this.camX - VIEW_W / 2;
 
+    const party = this.sim.party(), beat = this.sim.timer - t;
+    this.crowd.forEach((row, i) => row.setVisible(party !== null).setY(-Math.abs(Math.sin(beat * 0.16 + i * 1.3)) * 7));
+    this.ringG.setVisible(!party);
+    this.nameText.setVisible(!party);
+    this.markerG.clear();
     players.forEach((p, i) => {
-      const x = mix(old.players[i].x, p.x) + drift[i].x, y = mix(old.players[i].y, p.y) + drift[i].y, pose = poseOf(p);
+      const x = mix(old.players[i].x, p.x) + drift[i].x, y = mix(old.players[i].y, p.y) + drift[i].y, pose = poseOf(p, party && (p.team === party.team ? 'joy' : 'gloom'), beat);
       const { body, shadow } = this.figures[i];
       const { key, flip } = playerTexture(this, p, pose);
       body.setTexture(key).setFlipX(flip).setPosition(x, project(y, pose.lift)).setDepth(y);
       shadow.setPosition(x, project(y) + 1);
-      if (i === control[this.you].active) this.drawMarker(x, y);
+      if (i === control[this.you].active && !party) this.drawMarker(x, y);
     });
 
     const off = drift[players.length];
@@ -373,10 +412,13 @@ class MatchScene extends Phaser.Scene {
 
   // an arrow over the man you control, and the power of the kick being charged
   drawMarker(x, y) {
-    const g = this.markerG.clear(), top = project(y) - 84 * PLAYER_SCALE - 8, { btn, power } = this.sim.control[this.you];
+    const g = this.markerG, top = project(y) - 84 * PLAYER_SCALE - 8, { btn, power } = this.sim.control[this.you];
     this.ringG.setPosition(x, project(y) + 1);
     g.fillStyle(0x101522, 1).fillTriangle(x - 11, top - 13, x + 11, top - 13, x, top + 3);
     g.fillStyle(0xffe14d, 1).fillTriangle(x - 7, top - 11, x + 7, top - 11, x, top - 1);
+    const man = this.sim.players[this.sim.control[this.you].active], { name } = this.teams[man.team].players[man.role];
+    if (this.nameText.text !== name) this.nameText.setText(name);
+    this.nameText.setPosition(x, project(y) + 20);
     if (!btn) return;
     const w = 56, high = btn === 'pass' ? power > LOFT_POWER : power > 0.8;
     const color = btn === 'pass' ? (high ? 0xb58cff : 0x4da3ff) : high ? 0xff4136 : 0xffd23f;
@@ -389,11 +431,13 @@ class MatchScene extends Phaser.Scene {
     const dot = (at, size, color) => g.fillStyle(color, 1).fillRect(
       RADAR.x + clamp(at.x / PITCH_L, 0, 1) * RADAR.w - size / 2, RADAR.y + clamp(at.y / PITCH_W, 0, 1) * RADAR.h - size / 2, size, size);
     g.lineStyle(1, 0xffffff, 0.5).lineBetween(RADAR.x + RADAR.w / 2, RADAR.y, RADAR.x + RADAR.w / 2, RADAR.y + RADAR.h);
-    for (const p of players) dot(p, 5, TEAMS[p.team].color);
+    for (const p of players) dot(p, 5, this.outfits[p.team].color);
     dot(players[control[this.you].active], 7, 0xffe14d);
     dot(ball, 4, 0xffffff);
   }
 }
+
+Save.read();
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -402,6 +446,6 @@ const game = new Phaser.Game({
   height: VIEW_H,
   backgroundColor: '#12301c',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [MenuScene, LobbyScene, MatchScene],
+  scene: [MenuScene, TeamScene, SeasonScene, LobbyScene, MatchScene],
 });
 trackFingers(document.getElementById('game'));

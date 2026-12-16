@@ -59,14 +59,20 @@ const Sound = {
       case 'bounce': this.tone('sine', 130, 70, 0.08, 0.2 * e.power); break;
       case 'post': this.tone('square', 900, 620, 0.22, 0.12); break;
       case 'out': this.whistle(e.kind === 'freekick' || e.kind === 'penalty' ? 0.5 : 0.18); break;
-      case 'half': this.whistle(0.25, 0.7); break;
+      case 'half': case 'shootout': this.whistle(0.25, 0.7); break;
       case 'full':
         this.whistle(0.25, 0.25, 0.9);
         this.cheer(3);
         break;
+      case 'penalty': if (e.scored) this.cheer(1.6); break;
       case 'goal':
-        this.cheer(2.4);
         this.whistle(0.15, 0.45);
+        this.cheer(4.4);
+        // a fanfare from the stand
+        [[392, 0.14], [523, 0.14], [659, 0.14], [784, 0.3], [659, 0.14], [784, 0.6]].reduce((at, [hz, secs]) => {
+          this.tone('sawtooth', hz, hz * 0.995, secs + 0.1, 0.07, at);
+          return at + secs + 0.03;
+        }, 0.8);
         break;
     }
   },

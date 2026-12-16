@@ -12,9 +12,9 @@ const AWAY_MS = 1000;                         // the host waits when nothing has
 const NO_INPUT = { x: 0, y: 0, pass: false, shoot: false };
 
 class CpuMatch {
-  constructor(level) {
+  constructor(level, squads, knockout) {
     this.you = 0;
-    this.sim = new Sim([FULL_SKILL, CPU_LEVELS[level]]);
+    this.sim = new Sim({ skills: [FULL_SKILL, CPU_LEVELS[level]], squads, knockout });
     this.events = this.sim.events;
     this.waiting = false;
   }
@@ -27,11 +27,11 @@ class CpuMatch {
 // Runs the real match. Each step uses up one input of the guest's; when none has arrived he is
 // taken to be still holding the last one.
 class HostMatch {
-  constructor(number, send) {
+  constructor(number, squads, send) {
     this.you = 0;
     this.number = number;                     // rematches count up, so that late messages can be told apart
     this.send = send;
-    this.sim = new Sim();
+    this.sim = new Sim({ squads });
     this.events = [];
     this.queue = [];
     this.newest = 0;                          // number of the last input received
@@ -94,11 +94,11 @@ class HostMatch {
 // his inputs the host had not yet seen are played again on top of it. His own men so react at
 // once, and whatever was guessed wrong is put right by the next snapshot.
 class GuestMatch {
-  constructor(number, send) {
+  constructor(number, squads, send) {
     this.you = 1;
     this.number = number;
     this.send = send;
-    this.sim = new Sim();
+    this.sim = new Sim({ squads });
     this.events = [];                         // what really happened, as told by the host
     this.inputs = [];                         // those the host has not confirmed
     this.n = 0;

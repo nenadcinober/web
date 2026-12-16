@@ -37,7 +37,7 @@ const DIVE_STEPS = 14, DIVE_SPEED = 6.4;
 const DOWN_STEPS = 46;                        // a slide, fall or dive lasts this long in all
 const HAND_REACH = 27, HAND_Z = 88, DIVE_REACH = 52;
 const HOLD_LIMIT = 300;                       // the keeper has to release the ball by then
-const DEAD_STEPS = 80, GOAL_STEPS = 160, FOUL_STEPS = 110, BREAK_STEPS = 260;
+const DEAD_STEPS = 80, GOAL_STEPS = 270, FOUL_STEPS = 110, BREAK_STEPS = 260;
 const TAKE_LIMIT = 600;                       // a set piece not taken by then is taken anyway
 const FREE_LIFT = 6, FREE_SPEED = 17;
 const THROW_Z = 86, THROW_RANGE = 430;
@@ -113,14 +113,23 @@ function throwTo(p, m) {
 
 // what a snapshot holds: these fields as they are, and for each player a row of numbers
 const MATCH_FIELDS = ['score', 'dirs', 'half', 'clock', 'state', 'timer', 'setPiece', 'spotKick', 'nextKickoff',
-  'owner', 'lastTeam', 'passTo', 'kickTimer', 'control', 'ball'];
+  'owner', 'lastTeam', 'toucher', 'passTo', 'kickTimer', 'control', 'ball', 'shootout'];
 const PLAYER_FIELDS = ['x', 'y', 'vx', 'vy', 'face', 'run', 'actAge', 'touchIn', 'kickAge', 'headed', 'cool', 'think'];
-const ACTS = [null, 'slide', 'fall', 'dive', 'hold', 'throw'];
+const ACTS = [null, 'slide', 'fall', 'dive', 'hold', 'throw', 'knees'];
 const round3 = v => Math.round(v * 1000) / 1000;
 
+// how far a man's mark is from the average, -1 to 1
+const edge = (p, mark) => (p.stats[mark] - 5) / 4;
+
+const PENALTIES = 5;                          // each, before it goes on until one side is ahead
+
 class Sim {
-  constructor(skills = [FULL_SKILL, FULL_SKILL]) {
-    this.skills = skills;                     // one per team
+  // per team a skill and a list of players (see teams.js); a knockout match goes to penalties
+  constructor({ skills = [FULL_SKILL, FULL_SKILL], squads = [[], []], knockout = false } = {}) {
+    this.skills = skills;
+    this.squads = squads;
+    this.knockout = knockout;
+    this.shootout = null;                     // { goals, taken } per team, once it has come to penalties
     this.score = [0, 0];
     this.dirs = [1, -1];                      // the way each team attacks
     this.half = 1;
@@ -131,6 +140,7 @@ class Sim {
     // what each human side is doing: the player under control and the button being charged
     this.control = [0, 1].map(team => ({ active: strikerOf(team), btn: null, power: 0, spent: true }));
     this.ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+    this.toucher = 0;                         // the last man to play the ball, who gets the goal
     this.spotKick = null;                     // a penalty on its way: { guessed }
     this.kickoff(0);
   }
@@ -158,11 +168,11 @@ class Sim {
 
   newPlayer(i) {
     return {
-      id: i, team: i < TEAM_SIZE ? 0 : 1, role: i % TEAM_SIZE, dir: this.dirs[i < TEAM_SIZE ? 0 : 1],
+      id: i, team: i < TEAM_SIZE ? 0 : 1, role: i % TEAM_SIZE, stats: this.squads[i < TEAM_SIZE ? 0 : 1][i % TEAM_SIZE] || AVERAGE, dir: this.dirs[i < TEAM_SIZE ? 0 : 1],
       x: 0, y: 0, vx: 0, vy: 0, face: 0,
       run: 0,                                 // distance covered, drives the running animation
       queued: null,                           // kick waiting for the ball
-      act: null, actAge: 0,                   // slide | fall | dive | hold | throw
+      act: null, actAge: 0,                   // one of ACTS
       touchIn: 0, kickAge: 999, headed: false,
       cool: 0,                                // steps during which this player leaves the ball alone
       think: 0, spot: null,                   // AI: steps to the next decision, current position to take
@@ -203,11 +213,11 @@ class Sim {
     taker.face = angleTo(taker, piece);
     if (piece.kind === 'throw') this.start(taker, 'throw', taker.face);
     this.setPiece = { ...piece, left: TAKE_LIMIT };
-    this.state = 'play';                      // play | out | goal | half | full
+    this.state = 'play';                      // play | out | goal | miss | half | full
     this.timer = 0;
     this.kickTimer = 999;                     // steps since the ball was last kicked
     this.loosen(piece.team);
-    this.owner = piece.taker;
+    this.owner = this.toucher = piece.taker;
     this.control[piece.team].active = piece.taker;
     if (piece.kind === 'penalty') this.control[1 - piece.team].active = (1 - piece.team) * TEAM_SIZE;
   }
@@ -252,6 +262,7 @@ class Sim {
     for (const p of this.players) this.movePlayer(p, orders[p.id]);
     this.separate();
     if (this.state === 'play') this.playBall(orders);
+    else if (this.heldBy()) this.carry(this.heldBy());     // a penalty he has caught
     if (!this.heldBy()) {
       // two half steps, so a hard shot cannot tunnel through a post
       this.moveBall(0.5);
@@ -267,10 +278,14 @@ class Sim {
       const piece = this.setPiece, taker = this.players[piece.taker];
       const ready = !taker.act && dist(taker, this.takerSpot(piece)) < 16 && (piece.kind !== 'penalty' || this.boxIsClear());
       if (this.timer <= 0 && (ready || this.timer < -300)) this.giveBall(piece);
-    } else if (this.timer <= 0 && this.state === 'goal') {
+    } else if (this.timer > 0 || this.state === 'full') {
+      return;
+    } else if (this.shootout) {
+      this.nextPenalty();
+    } else if (this.state === 'goal') {
       if (this.clock >= HALF_STEPS) this.whistle();
       else this.kickoff(this.nextKickoff);
-    } else if (this.timer <= 0 && this.state === 'half') {
+    } else {
       this.half = 2;
       this.clock = 0;
       this.dirs = [-1, 1];
@@ -280,9 +295,9 @@ class Sim {
 
   // The half ends when time is up, but not in the middle of an attack or before a penalty.
   keepTime() {
-    if (this.state === 'half' || this.state === 'full') return;
+    if (this.state === 'half' || this.state === 'full' || this.state === 'goal' || this.shootout) return;
     this.clock++;
-    if (this.clock < HALF_STEPS || this.state === 'goal' || this.spotKick) return;
+    if (this.clock < HALF_STEPS || this.spotKick) return;
     if (this.setPiece && this.setPiece.kind === 'penalty') return;
     const at = this.setPiece || this.ball, team = this.setPiece ? this.setPiece.team : this.lastTeam;
     const attack = (at.x - PITCH_L / 2) * this.dirs[team] > PITCH_L / 2 - 500;
@@ -290,12 +305,60 @@ class Sim {
   }
 
   whistle() {
-    const state = this.half === 1 ? 'half' : 'full';
+    const draw = this.half === 2 && this.knockout && this.score[0] === this.score[1];
+    const state = this.half === 1 || draw ? 'half' : 'full';
     for (const p of this.players) if (holding(p)) p.act = null;
     this.stop(state, BREAK_STEPS);
     const last = this.events[this.events.length - 1];
     if (last && last.type === 'out') this.events.pop();          // one whistle, not two
-    this.events.push({ type: state });
+    this.events.push({ type: draw ? 'shootout' : state });
+    if (draw) this.shootout = { goals: [0, 0], taken: [0, 0] };
+  }
+
+  // ---- penalty shootout ----
+
+  // Both sides shoot at the same goal, so whoever is next attacks to the right. Nobody walks
+  // there: the players are put in their places.
+  nextPenalty() {
+    const { goals, taken } = this.shootout;
+    const left = t => Math.max(PENALTIES, ...taken) - taken[t];
+    if (goals[0] > goals[1] + left(1) || goals[1] > goals[0] + left(0)) {
+      for (const p of this.players) if (holding(p)) p.act = null;
+      this.stop('full', BREAK_STEPS);
+      this.events.push({ type: 'full' });
+      return;
+    }
+    const team = taken[0] > taken[1] ? 1 : 0, keeper = (1 - team) * TEAM_SIZE;
+    this.dirs = team ? [-1, 1] : [1, -1];
+    this.stop('out', DEAD_STEPS);
+    const piece = { kind: 'penalty', team, x: PITCH_L - SPOT_X, y: MID_Y, taker: team * TEAM_SIZE + TEAM_SIZE - 1 - taken[team] % (TEAM_SIZE - 1) };
+    this.setPiece = piece;
+    for (const p of this.players) {
+      p.dir = this.dirs[p.team];
+      const spot = p.id === piece.taker ? this.takerSpot(piece)
+        : p.id === keeper ? { x: PITCH_L - 14, y: MID_Y }
+        : p.role ? setPieceSpot({ piece, ours: p.team === team, dir: p.dir }, p) : { x: PITCH_L - BOX_L, y: MID_Y - BOX_HALF - 60 };
+      Object.assign(p, spot, { vx: 0, vy: 0, act: null, queued: null, cool: 0, spot: null, face: p.id === keeper ? Math.PI : 0 });
+    }
+    Object.assign(this.ball, { x: piece.x, y: piece.y, z: 0, vx: 0, vy: 0, vz: 0 });
+    this.events.push({ type: 'out', kind: 'penalty', team });
+  }
+
+  // scored, saved, wide or left lying
+  endPenalty(scored) {
+    const team = this.dirs.indexOf(1);
+    this.shootout.taken[team]++;
+    if (scored) this.shootout.goals[team]++;
+    this.stop(scored ? 'goal' : 'miss', FOUL_STEPS);
+    this.events.push({ type: 'penalty', team, scored });
+  }
+
+  // While a goal is celebrated: the side that scored and the man of the moment. After an own
+  // goal that is the striker.
+  party() {
+    if (this.state !== 'goal') return null;
+    const team = this.dirs.indexOf(this.ball.x > PITCH_L / 2 ? 1 : -1), by = this.players[this.toucher];
+    return { team, hero: by.team === team ? by : this.players[strikerOf(team)] };
   }
 
   heldBy() {
@@ -312,7 +375,7 @@ class Sim {
     if (p.queued && --p.queued.ttl <= 0) p.queued = null;
     if (p.act && !holding(p)) this.lunge(p);
     else {
-      const pace = this.isTaking(p) ? 0 : RUN_SPEED * this.skills[p.team].pace * (p.act === 'hold' ? HOLD_PACE : this.owner === p.id ? DRIBBLE_PACE : 1);
+      const pace = this.isTaking(p) ? 0 : RUN_SPEED * this.skills[p.team].pace * (1 + 0.07 * edge(p, 'pace')) * (p.act === 'hold' ? HOLD_PACE : this.owner === p.id ? DRIBBLE_PACE : 1);
       const len = Math.hypot(o.x, o.y), k = len > 1 ? 1 / len : 1;
       p.vx += (o.x * k * pace - p.vx) * RUN_ACCEL;
       p.vy += (o.y * k * pace - p.vy) * RUN_ACCEL;
@@ -362,8 +425,9 @@ class Sim {
       p.vx = Math.cos(p.face) * v;
       p.vy = Math.sin(p.face) * v;
     } else {
-      p.vx *= 0.8;
-      p.vy *= 0.8;
+      const drag = p.act === 'knees' ? 0.95 : 0.8;
+      p.vx *= drag;
+      p.vy *= drag;
     }
     if (++p.actAge >= DOWN_STEPS) p.act = null;
   }
@@ -439,6 +503,12 @@ class Sim {
 
   // ---- the ball and the players ----
 
+  // the ball goes where the hands go
+  carry(p) {
+    const high = p.act === 'throw';
+    Object.assign(this.ball, offset(p, p.face, high ? 4 : 15), { z: high ? THROW_Z : 34, vx: p.vx, vy: p.vy, vz: 0 });
+  }
+
   playBall(orders) {
     const b = this.ball, piece = this.setPiece, holder = this.heldBy();
     if (piece || holder) {                    // nobody can challenge: the man in charge just plays it
@@ -446,16 +516,23 @@ class Sim {
       const late = piece ? --piece.left <= 0 : p.actAge > HOLD_LIMIT;
       if (late && !p.queued) p.queued = { kind: 'shoot', power: 0.6, ttl: 5 };
       if (p.queued) this.kick(p, orders[p.id]);
-      else if (holder) {
-        const high = p.act === 'throw';
-        Object.assign(b, offset(p, p.face, high ? 4 : 15), { z: high ? THROW_Z : 34, vx: p.vx, vy: p.vy, vz: 0 });
-      }
+      else if (holder) this.carry(p);
       return;
     }
     for (const p of this.players) {
       if (p.act === 'slide' && p.actAge < SLIDE_STEPS) this.slideIn(p);
-      else if (p.role === 0 && this.saveBall(p)) return;
+      else if (p.role === 0 && this.saveBall(p)) {
+        if (this.shootout) {
+          this.endPenalty(false);
+          if (holding(p)) this.owner = p.id;
+        }
+        return;
+      }
       if (this.state !== 'play') return;      // that was a foul
+    }
+    if (this.shootout) {                      // nobody follows it up
+      if (this.kickTimer > 110) this.endPenalty(false);
+      return;
     }
     this.settleOwner();
     const owner = this.players[this.owner];
@@ -482,7 +559,8 @@ class Sim {
     let next = near[0];
     if (owner && near.includes(owner)) {
       const thief = near.find(p => p.team !== owner.team);
-      next = thief && dist(thief, b) < STEAL_REACH && dist(thief, b) + 6 < dist(owner, b) ? thief : owner;
+      const reach = thief && STEAL_REACH * (1 + 0.2 * (edge(thief, 'duel') - edge(owner, 'duel')));
+      next = thief && dist(thief, b) < reach && dist(thief, b) + 6 < dist(owner, b) ? thief : owner;
       if (next === thief) {
         owner.cool = LOST_FREE;
         this.events.push({ type: 'tackle' });
@@ -499,6 +577,7 @@ class Sim {
     const p = this.players[id];
     const won = p.team !== this.lastTeam;
     this.lastTeam = p.team;
+    this.toucher = id;
     this.passTo = -1;
     p.think = 8 * this.skills[p.team].delay;
     this.control[p.team].active = id;
@@ -524,11 +603,12 @@ class Sim {
   slideIn(p) {
     const b = this.ball, owner = this.players[this.owner];
     const foot = offset(p, p.face, 16);
-    if (b.z < 30 && !p.cool && dist(foot, b) < SLIDE_REACH) {
+    if (b.z < 30 && !p.cool && dist(foot, b) < SLIDE_REACH * (1 + 0.15 * edge(p, 'duel'))) {
       const a = p.face + (random() - 0.5) * 0.8;
       Object.assign(b, { vx: Math.cos(a) * 9, vy: Math.sin(a) * 9, vz: 1.5 });
       p.cool = 12;
       this.loosen(p.team);
+      this.toucher = p.id;
       if (owner && owner.team !== p.team) owner.cool = LOST_FREE;
       this.events.push({ type: 'tackle' });
     }
@@ -549,11 +629,12 @@ class Sim {
       d = Math.hypot(b.x - p.x - Math.cos(p.face) * along, b.y - p.y - Math.sin(p.face) * along);
       top = HAND_Z - 14;
     }
-    if (d > HAND_REACH || b.z > top) return false;
+    const hands = edge(p, 'keep');
+    if (d > HAND_REACH * (1 + 0.12 * hands) || b.z > top) return false;
     const speed = Math.hypot(b.vx, b.vy);
     if (owner) owner.cool = LOST_FREE;
     this.events.push({ type: 'save' });
-    if (random() < 1.5 - speed / 15) {
+    if (random() < 1.5 - speed / 15 + 0.15 * hands) {
       this.setOwner(p.id);
       this.start(p, 'hold', p.dir > 0 ? 0 : Math.PI);
       return true;
@@ -569,6 +650,7 @@ class Sim {
   kick(p, o, header = false) {
     const b = this.ball, q = p.queued, thrown = p.act === 'throw', penalty = this.setPiece && this.setPiece.kind === 'penalty';
     const v = q.v || (thrown ? this.aimThrow(p, o) : q.kind === 'pass' ? this.aimPass(p, o, q.power) : this.aimShot(p, o, q.power));
+    if (!header && !thrown) this.applySkill(p, q.kind, v);
     const a = Math.atan2(v.vy, v.vx);
     if (header) {
       Object.assign(b, { vx: Math.cos(a) * 12, vy: Math.sin(a) * 12, vz: q.kind === 'shoot' ? -0.8 : 1.5 });
@@ -580,6 +662,7 @@ class Sim {
     if (holding(p)) p.act = null;
     Object.assign(p, { face: a, kickAge: thrown ? 999 : 0, headed: header, queued: null, cool: p.role ? KICK_FREE : KICK_FREE * 2 });
     this.loosen(p.team);
+    this.toucher = p.id;
     this.kickTimer = 0;
     this.setPiece = null;
     if (penalty) this.spotKick = { guessed: false };
@@ -587,6 +670,19 @@ class Sim {
     if (this.passTo >= 0) this.control[p.team].active = this.passTo;
     else if (!p.role) this.control[p.team].active = this.nearestOutfield(p.team, { x: p.x + v.vx * 40, y: p.y + v.vy * 40 }).id;
     this.events.push({ type: thrown ? 'touch' : 'kick', power: clamp(Math.hypot(v.vx, v.vy) / 20, 0.2, 1) });
+  }
+
+  // a good shooter hits it harder, a poor passer sends it a little astray
+  applySkill(p, kind, v) {
+    if (kind === 'shoot') {
+      const k = 1 + 0.05 * edge(p, 'shot');
+      v.vx *= k;
+      v.vy *= k;
+    } else if (v.to !== undefined) {
+      const off = (random() + random() - 1) * 0.05 * (1 - edge(p, 'pass')), { vx, vy } = v;
+      v.vx = vx * Math.cos(off) - vy * Math.sin(off);
+      v.vy = vx * Math.sin(off) + vy * Math.cos(off);
+    }
   }
 
   aimThrow(p, o) {
@@ -623,7 +719,7 @@ class Sim {
     const atGoal = Math.abs(wrapAngle(a - toGoal)) < 1 || Math.cos(a) * p.dir > 0.3;
     if (atGoal && Math.abs(gx - p.x) < 1000) {
       const y = Math.abs(o.y) > 0.3 ? MID_Y + Math.sign(o.y) * corner : clamp(p.y, MID_Y - corner, MID_Y + corner);
-      a = angleTo(p, { x: gx, y }) + (random() - 0.5) * (0.04 + 0.08 * power);
+      a = angleTo(p, { x: gx, y }) + (random() - 0.5) * (0.04 + 0.08 * power) * (1 - 0.5 * edge(p, 'shot'));
     }
     const v = shotVelocity(a, power);
     return this.setPiece && this.setPiece.kind === 'freekick' ? overWall(v) : v;
@@ -749,18 +845,23 @@ class Sim {
     const left = b.x < -BALL_R, right = b.x > PITCH_L + BALL_R;
     if (left || right) {
       const line = left ? 0 : PITCH_L, infield = left ? 1 : -1, side = b.y < MID_Y ? -1 : 1;
-      const defending = this.dirs.indexOf(infield);
-      if (Math.abs(b.y - MID_Y) < GOAL_HALF && b.z + BALL_R < GOAL_H) {
+      const defending = this.dirs.indexOf(infield), scored = Math.abs(b.y - MID_Y) < GOAL_HALF && b.z + BALL_R < GOAL_H;
+      if (this.shootout) this.endPenalty(scored);
+      else if (scored) {
         this.score[1 - defending]++;
         this.nextKickoff = defending;
         this.stop('goal', GOAL_STEPS);
-        this.events.push({ type: 'goal', team: 1 - defending });
+        this.events.push({ type: 'goal', team: 1 - defending, by: this.toucher });
       } else if (this.lastTeam === defending) {
         this.award('corner', 1 - defending, line + infield * 12, side < 0 ? 12 : PITCH_W - 12);
       } else {
         this.award('goalkick', defending, line + infield * (AREA_L - 10), MID_Y + side * AREA_HALF * 0.6);
       }
     } else if (b.y < -BALL_R || b.y > PITCH_W + BALL_R) {
+      if (this.shootout) {
+        this.endPenalty(false);
+        return;
+      }
       this.award('throw', 1 - this.lastTeam, clamp(b.x, 20, PITCH_L - 20), b.y < 0 ? 12 : PITCH_W - 12);
     }
   }

@@ -9,24 +9,57 @@ const project = (y, z = 0) => FAR_LINE + y * DEPTH - z;
 
 const PLAYER_SCALE = 1.15;
 
-// two looks per side so the players are not all twins; keepers wear their own colours
-const look = (kit, skin, hair) => ({ trim: 0xffffff, ...kit, skin, hair });
-const RED = { shirt: 0xd8262c, shorts: 0xffffff, socks: 0xd8262c };
-const BLUE = { shirt: 0x2a5fd0, shorts: 0x1c2c66, socks: 0xffffff };
-const TEAMS = [
-  { name: 'GRUNTOVEC', color: 0xd8262c,
-    keeper: look({ shirt: 0xf2c230, shorts: 0x23232b, socks: 0xf2c230 }, 0xe8b48a, 0x2b1d14),
-    kits: [look(RED, 0xe8b48a, 0x4a2c17), look(RED, 0xdca077, 0x1e1713)] },
-  { name: 'HLEBINE', color: 0x2a5fd0,
-    keeper: look({ shirt: 0x8a4fd0, shorts: 0x23232b, socks: 0x8a4fd0 }, 0xe8b48a, 0x6b4423),
-    kits: [look(BLUE, 0xe8b48a, 0xc9963f), look(BLUE, 0xdca077, 0x2e1d12)] },
-];
-const kitName = p => p.role ? `${p.team}-${p.id % 2}` : `${p.team}-k`;
-const kitOf = p => p.role ? TEAMS[p.team].kits[p.id % 2] : TEAMS[p.team].keeper;
+// ---- kits ----
+
+const SKINS = [0xe8b48a, 0xdca077], HAIRS = [0x4a2c17, 0x1e1713, 0xc9963f, 0x6b4423];
+const KEEPER_SHIRTS = [0xf2c230, 0x8a4fd0, 0x3fb8a8, 0xf08a24, 0xf28cc0, 0x23232b];
+
+const channels = color => [color >> 16, color >> 8 & 255, color & 255];
+const contrast = (a, b) => Math.hypot(...channels(a).map((v, i) => v - channels(b)[i]));
+const unlike = (a, b) => contrast(a, b) > 130;
+
+// What everybody wears in this match: [{ color, keeper, field: [two kinds of men] }] for both
+// sides. If the shirts are too much alike the second side changes, and no keeper may be taken
+// for anybody else.
+function dressUp(teams) {
+  const kits = teams.map(t => t.kit);
+  if (!unlike(kits[0][0], kits[1][0])) kits[1] = unlike(kits[0][0], 0xf4f4f4) ? [0xf4f4f4, 0x23232b, 0xf4f4f4, 0x23232b] : [0x2a5fd0, 0xffffff, 0x2a5fd0, 0xffffff];
+  const taken = kits.map(kit => kit[0]);
+  return kits.map(([shirt, shorts, socks, trim], i) => {
+    const look = (cloth, n) => {
+      const kit = { ...cloth, skin: SKINS[n % 2], hair: HAIRS[(teams[i].id + n) % HAIRS.length] };
+      return { ...kit, key: Object.values(kit).join('-') };
+    };
+    const distinct = c => Math.min(...taken.map(t => contrast(t, c)));
+    const bright = KEEPER_SHIRTS.reduce((best, c) => distinct(c) > distinct(best) ? c : best);
+    taken.push(bright);
+    return {
+      color: shirt,
+      colors: [shirt, shorts, trim],
+      keeper: look({ shirt: bright, shorts: 0x23232b, socks: bright, trim: 0xffffff }, 0),
+      field: [0, 1].map(n => look({ shirt, shorts, socks, trim }, n)),
+    };
+  });
+}
+
+// Puts the kits on the players of a match and throws away the pictures of teams not playing.
+function dressPlayers(scene, players, teams) {
+  const outfits = dressUp(teams);
+  for (const p of players) p.look = p.role ? outfits[p.team].field[p.id % 2] : outfits[p.team].keeper;
+  const worn = new Set(players.map(p => p.look.key));
+  for (const key of scene.textures.getTextureKeys()) {
+    if (key.startsWith('player ') && !worn.has(key.split(' ')[1])) scene.textures.remove(key);
+  }
+  return outfits;
+}
 
 // ---- pitch, boards and stand: painted once into one wide texture ----
 
 const PITCH_TEX_X = -EDGE_X - 40;             // world x of the texture's left edge
+
+const BOARDS_Y = project(-EDGE_Y), BOARDS_H = 34;
+const CROWD_ROWS = [];                        // screen y of the heads in each row
+for (let y = 22; y < BOARDS_Y - BOARDS_H + 8; y += 13) CROWD_ROWS.push(y);
 
 function paintPitch(scene) {
   if (scene.textures.exists('pitch')) return;
@@ -36,7 +69,7 @@ function paintPitch(scene) {
   canvas.height = VIEW_H;
   const c = canvas.getContext('2d');
   const X = x => x - PITCH_TEX_X;
-  const boardsY = project(-EDGE_Y), boardH = 34;
+  const boardsY = BOARDS_Y, boardH = BOARDS_H;
 
   // crowd: rows of heads under a dark roof
   c.fillStyle = '#1b2233';
@@ -44,7 +77,7 @@ function paintPitch(scene) {
   const rnd = new Phaser.Math.RandomDataGenerator(['crowd']);
   const shirts = ['#d8262c', '#ffffff', '#2f5fc4', '#e9c33b', '#8891a5', '#c9532f', '#3f8f5a'];
   const skins = ['#e8b48a', '#d79f75', '#f0c6a0'];
-  for (let y = 22; y < boardsY - boardH + 8; y += 13) {
+  for (const y of CROWD_ROWS) {
     for (let x = rnd.between(0, 8); x < w; x += rnd.between(11, 15)) {
       if (rnd.frac() < 0.1) continue;
       c.fillStyle = rnd.pick(shirts);
@@ -141,6 +174,28 @@ function drawGoal(scene, gx, d) {
   bar(near, P(gx, yNear, 0), P(gx, yNear, GOAL_H));
 }
 
+// ---- celebration ----
+
+// A copy of every row of the crowd, lying over the original, so that the rows can jump.
+function crowdRows(scene) {
+  const w = PITCH_L - 2 * PITCH_TEX_X;
+  return CROWD_ROWS.map(y => scene.add.image(PITCH_TEX_X, 0, 'pitch').setOrigin(0).setDepth(-999).setVisible(false)
+    .setCrop(0, y - 5, w, Math.min(13, BOARDS_Y - BOARDS_H - y + 5)));
+}
+
+// falls in front of everything but the lettering, for so many milliseconds
+function throwConfetti(scene, colors, ms) {
+  if (!scene.textures.exists('paper')) {
+    const g = scene.make.graphics({}, false);
+    g.fillStyle(0xffffff, 1).fillRect(0, 0, 9, 6).generateTexture('paper', 9, 6);
+    g.destroy();
+  }
+  scene.add.particles(0, 0, 'paper', {
+    x: { min: -60, max: VIEW_W + 60 }, y: -12, speedY: { min: 130, max: 300 }, speedX: { min: -70, max: 70 },
+    rotate: { start: 0, end: 720 }, scaleY: { start: 1, end: 0.4 }, lifespan: 4200, frequency: 22, quantity: 3, tint: [...colors, 0xffe14d], duration: ms,
+  }).setScrollFactor(0).setDepth(4500).once('complete', emitter => emitter.destroy());
+}
+
 // ---- player: a small 3D skeleton turned to face any direction, then projected ----
 
 const OUTLINE = 0x1a1a22, BOOTS = 0x2b2b33;
@@ -157,7 +212,8 @@ function joint(face, f, s, u) {
 const RUN_FRAMES = 8, KICK_FRAMES = 5, KICK_SHOWN = 18, JUMP_STEPS = 20;
 const FACINGS = 16;
 
-function poseOf(p) {
+// mood: joy | gloom while a goal is celebrated, with beat counting its steps
+function poseOf(p, mood, beat) {
   const moving = Math.hypot(p.vx, p.vy) > 0.8;
   const stride = moving ? (Math.floor(p.run * 0.075 / (Math.PI * 2) * RUN_FRAMES) % RUN_FRAMES) / RUN_FRAMES : -1;
   if (p.act === 'hold') return { name: 'hold', phase: stride, lift: 0 };
@@ -168,19 +224,22 @@ function poseOf(p) {
   }
   if (p.headed && p.kickAge < JUMP_STEPS) return { name: 'jump', phase: 0, lift: Math.sin(p.kickAge / JUMP_STEPS * Math.PI) * 16 };
   if (p.kickAge < KICK_SHOWN) return { name: 'kick', phase: Math.floor(p.kickAge / KICK_SHOWN * KICK_FRAMES) / KICK_FRAMES, lift: 0 };
+  if (mood === 'joy') return { name: 'cheer', phase: stride, lift: moving ? 0 : Math.abs(Math.sin(beat * 0.13 + p.id * 1.7)) * 20 };
+  if (mood === 'gloom' && !moving) return { name: p.id % 2 ? 'despair' : 'gloom', phase: -1, lift: 0 };
   return { name: 'run', phase: stride, lift: 0 };
 }
 
-// Every running picture, to be painted a few at a time before it is needed; the rarer ones
-// (kicks, slides, dives) are left to playerTexture.
+// Every running picture, with the arms down and then up, to be painted a few at a time before it
+// is needed; the rarer ones (kicks, slides, dives) are left to playerTexture.
 function runningPictures(players) {
   const list = [], seen = new Set();
-  for (const p of players) {
-    if (seen.has(kitName(p))) continue;
-    seen.add(kitName(p));
+  for (const name of ['run', 'cheer']) for (const p of players) {
+    const id = `${name} ${p.look.key}`;
+    if (seen.has(id) || (name === 'cheer' && !p.role)) continue;
+    seen.add(id);
     for (let phase = -1; phase < RUN_FRAMES; phase++) {
       for (let f = -FACINGS / 4; f <= FACINGS / 4; f++) {
-        list.push([{ ...p, face: f / FACINGS * Math.PI * 1.999 }, { name: 'run', phase: phase < 0 ? -1 : phase / RUN_FRAMES }]);
+        list.push([{ ...p, face: f / FACINGS * Math.PI * 1.999 }, { name, phase: phase < 0 ? -1 : phase / RUN_FRAMES }]);
       }
     }
   }
@@ -194,11 +253,11 @@ const FRAME_W = 118, FRAME_H = 122, FEET_Y = 98;
 function playerTexture(scene, p, pose) {
   const flip = Math.cos(p.face) < 0;
   const facing = Math.round((flip ? wrapAngle(Math.PI - p.face) : p.face) / (Math.PI * 2) * FACINGS);
-  const key = `player ${kitName(p)} ${pose.name} ${pose.phase} ${facing}`;
+  const key = `player ${p.look.key} ${pose.name} ${pose.phase} ${facing}`;
   if (!scene.textures.exists(key)) {
     const g = scene.make.graphics({}, false);
     g.translateCanvas(FRAME_W / 2, FEET_Y).scaleCanvas(PLAYER_SCALE, PLAYER_SCALE);
-    drawPlayer(g, pose, facing / FACINGS * Math.PI * 2, kitOf(p));
+    drawPlayer(g, pose, facing / FACINGS * Math.PI * 2, p.look);
     const canvas = document.createElement('canvas');
     canvas.width = FRAME_W;
     canvas.height = FRAME_H;
@@ -222,25 +281,28 @@ function legPose(pose, side, speed, ph) {
   } else if (pose.name === 'jump') {
     thigh = 0.1;
     bend = side > 0 ? 0.9 : 0.5;
+  } else if (pose.name === 'knees') {            // shins flat on the grass behind him
+    thigh = side * 0.12 + 0.2;
+    bend = 1.75;
   }
   return { thigh, bend };
 }
 
 // how far the arms are raised, and how far the whole body is tipped over, forwards positive
-const ARMS = { slide: -0.9, fall: 2.4, dive: 2.9, jump: 1.1, hold: 0.5, throw: 3 };   // 0 hangs down, pi points past the head
+const ARMS = { slide: -0.9, fall: 2.4, dive: 2.9, jump: 1.1, hold: 0.5, throw: 3, cheer: 2.8, knees: 2.7, gloom: 0.1 };   // 0 hangs down, pi points past the head
 const TILT = { slide: -1.05, fall: 1.45, dive: 1.4 };
 
 // g's origin is at the player's feet
 function drawPlayer(g, pose, face, kit) {
-  const speed = pose.phase >= 0 && (pose.name === 'run' || pose.name === 'hold') ? 1 : 0;
+  const speed = pose.phase >= 0 && ['run', 'hold', 'cheer'].includes(pose.name) ? 1 : 0;
   const tilt = TILT[pose.name] || 0, ct = Math.cos(tilt), st = Math.sin(tilt);
   // a body lying down is drawn centred on the spot and a little off the grass
   const J = (f, s, u) => tilt
     ? joint(face, f * ct + (u - 34) * st, s, (u - 34) * ct - f * st + 34 * ct + 8)
     : joint(face, f, s, u);
   const stride = pose.phase * Math.PI * 2 * speed;
-  const bob = Math.abs(Math.cos(stride)) * 3 * speed, lean = 7 * speed;
-  const hipZ = 33 + bob, neckZ = 58 + bob;
+  const bob = Math.abs(Math.cos(stride)) * 3 * speed, lean = pose.name === 'cheer' ? 2 * speed : pose.name === 'gloom' ? 6 : 7 * speed;
+  const hipZ = (pose.name === 'knees' ? 19 : 33) + bob, neckZ = hipZ + 25;
 
   // a body part is a few thick strokes sharing one outline, so limbs stay readable against the shirt
   const arms = [], legs = [];
@@ -267,13 +329,23 @@ function drawPlayer(g, pose, face, kit) {
     const reach = ARMS[pose.name];
     const swing = reach === undefined ? -Math.sin(ph) * 0.9 * speed : reach;
     const arm = (t, out) => J(lean + Math.sin(swing) * t, side * out, neckZ - 4 - Math.cos(swing) * t);
+    const wide = pose.name === 'cheer' || pose.name === 'knees' ? 1 : 0;      // arms in a V, clear of the head
     const elbowF = lean + Math.sin(swing) * 12, elbowZ = neckZ - 4 - Math.cos(swing) * 12;
     const hand = pose.name === 'hold' ? J(lean + 15, side * 5, neckZ - 20)
       : reach === undefined ? J(elbowF + 3 + 6 * speed, side * 12, elbowZ - 10 + 9 * speed)
-      : J(elbowF + Math.sin(swing) * 11, side * 10, elbowZ - Math.cos(swing) * 11);
+      : J(elbowF + Math.sin(swing) * 11, side * (10 + 13 * wide), elbowZ - Math.cos(swing) * 11);
+    if (pose.name === 'despair') {               // head in his hands
+      const elbow = J(3, side * 17, neckZ + 1);
+      arms.push({ d: elbow.d, strokes: [
+        [J(0, side * 10, neckZ - 4), elbow, 5, kit.skin],
+        [elbow, J(5, side * 9, neckZ + 12), 5, kit.skin],
+        [J(0, side * 9, neckZ - 4), J(1.5, side * 13, neckZ - 2), 7.5, kit.shirt],
+      ] });
+      continue;
+    }
     arms.push({ d: arm(12, 13).d, strokes: [
-      [arm(6, 11.5), arm(12, 13), 5, kit.skin],
-      [arm(12, 13), hand, 5, kit.skin],
+      [arm(6, 11.5), arm(12, 13 + 4 * wide), 5, kit.skin],
+      [arm(12, 13 + 4 * wide), hand, 5, kit.skin],
       [arm(0, 9), arm(7, 11.5), 7.5, kit.shirt],
       [arm(7.5, 11.7), arm(8, 11.8), 7, kit.trim],
     ] });
@@ -296,7 +368,7 @@ function drawPlayer(g, pose, face, kit) {
   drawPart(g, shorts);
   drawPart(g, shirt);
   for (const a of arms) if (a.d >= chestD) drawPart(g, a.strokes);
-  drawHead(g, J(lean + 1.5, 0, neckZ + 11), face, kit);
+  drawHead(g, J(lean + 1.5, 0, neckZ + (pose.name === 'gloom' ? 7 : 11)), face, kit);
 }
 
 // light falls from the upper left: every stroke is its shadow colour with a narrower lit core

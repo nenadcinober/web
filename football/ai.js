@@ -13,6 +13,7 @@ const CORNER_SPOTS = [null, [620, -180], [620, 180], [240, -120], [330, 20], [24
 
 const WALL = [1, 4, 2], WALL_RANGE = 640;     // who stands in the wall, and how near a free kick needs one
 
+const KNEES_AT = 130;                         // steps left of a celebration when the scorer goes down wherever he is
 const PRESS_CLEAR = 60;                       // an AI team-mate leaves the pressing to a human this near
 const KEEPER_REACTION = 6;                    // steps before a keeper moves for a shot
 const PASS_REACTION = 8;                      // steps before anyone moves to cut out a kick
@@ -81,8 +82,24 @@ function bestPass(p, mates, foes) {
 
 function thinkAll(sim, inputs) {
   const orders = new Array(sim.players.length).fill(STAND);
-  for (const team of [0, 1]) thinkTeam(sim, team, inputs[team], orders);
+  const party = sim.shootout ? null : sim.party();
+  if (party) celebrate(sim, party, orders);
+  else for (const team of [0, 1]) thinkTeam(sim, team, inputs[team], orders);
   return orders;
+}
+
+// The scorer runs to the nearest corner and slides on his knees, his team-mates after him; the
+// others stay where they are and take it badly.
+function celebrate(sim, { team, hero }, orders) {
+  const gx = ownLine(-sim.dirs[team]), corner = { x: gx - sim.dirs[team] * 70, y: hero.y < MID_Y ? 70 : PITCH_W - 70 };
+  for (const p of sim.players) {
+    if (p.act) continue;
+    orders[p.id] = { ...STAND, look: Math.PI / 2 };            // facing the camera
+    if (p.team !== team || !p.role) continue;
+    if (p !== hero) orders[p.id] = steer(p, offset(hero, p.role * Math.PI / 3, 62), angleTo(p, hero));
+    else if (sim.timer > KNEES_AT && dist(p, corner) > 90) orders[p.id] = steer(p, corner);
+    else if (Math.hypot(p.vx, p.vy) > 2) sim.start(p, 'knees', p.face);       // only once: then he stands still
+  }
 }
 
 function thinkTeam(sim, team, human, orders) {
@@ -97,6 +114,10 @@ function thinkTeam(sim, team, human, orders) {
   const marks = ours ? null : markFoes(ctx, cover);
   for (const p of mates) {
     if (p.act && !holding(p)) continue;
+    if (sim.shootout && !sim.isTaking(p) && (p.role || ours)) {            // the rest only watch
+      orders[p.id] = { ...STAND, look: angleTo(p, ball) };
+      continue;
+    }
     let o;
     if (piece && sim.state === 'out' && piece.taker === p.id) o = steer(p, sim.takerSpot(piece), angleTo(p, piece));
     else if (p.role === 0 && p !== owner && (sim.spotKick || (piece && piece.kind === 'penalty')) && !ours) o = facePenalty(ctx, p);
@@ -269,7 +290,8 @@ function onTheBall({ sim, team, dir, mates, foes, piece }, p) {
     const pass = bestPass(p, mates, foes);
     if (piece) {
       const v = deliver(piece, p, mates, foes, range, skill) || pass.v;
-      if (v) p.queued = { kind: 'pass', ttl: 8, v };
+      const atGoal = v && v.to === undefined && (piece.kind === 'penalty' || piece.kind === 'freekick');
+      if (v) p.queued = { kind: atGoal ? 'shoot' : 'pass', ttl: 8, v };
     } else if (wantsShot(p, range, foes)) {
       p.queued = { kind: 'shoot', ttl: 8, v: shotAt(p, goal.x, range, foes, skill.error) };
     } else {
@@ -308,7 +330,7 @@ function shotAt(p, gx, range, foes, error) {
   const keeper = foes.find(f => f.role === 0);
   const side = keeper.y > MID_Y + (random() - 0.5) * 60 ? -1 : 1;
   const a = angleTo(p, { x: gx, y: MID_Y + side * GOAL_HALF * 0.72 });
-  const off = (random() + random() - 1) * (0.1 + (space(foes, p) < 50 ? 0.06 : 0)) * error;
+  const off = (random() + random() - 1) * (0.1 + (space(foes, p) < 50 ? 0.06 : 0)) * error * (1 - 0.4 * edge(p, 'shot'));
   const power = clamp(0.15 + range / 900 + random() * 0.25, 0, 0.8);
   return shotVelocity(a + off, power);
 }
@@ -361,7 +383,7 @@ function facePenalty({ sim, dir, human, ball }, p) {
 
 function keepGoal({ sim, team, dir, ball, owner }, p, chasing) {
   const gx = ownLine(dir), look = angleTo(p, ball);
-  const shot = sim.lastTeam !== team && !owner && sim.kickTimer > KEEPER_REACTION * sim.skills[team].delay ? shotLine(sim, gx, p) : null;
+  const shot = sim.lastTeam !== team && !owner && sim.kickTimer > KEEPER_REACTION * sim.skills[team].delay * (1 - 0.3 * edge(p, 'keep')) ? shotLine(sim, gx, p) : null;
   if (shot) {
     const dy = shot.y - p.y, gap = Math.abs(dy) - HAND_REACH * 0.6;
     if (gap <= 0) return { x: 0, y: 0, look };
