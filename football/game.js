@@ -5,7 +5,7 @@ const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
 const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
-const ACTION_KEYS = { pass: ['X', 'J'], shoot: ['C', 'K'] };
+const ACTION_KEYS = { pass: ['X', 'J'], shoot: ['C', 'K'], through: ['V', 'L'] };
 
 // Fingers on the screen, in game coordinates. Phaser drops moves that leave the canvas, but on
 // a wide phone the thumbs rest on the bars beside it, so track them on the whole page instead.
@@ -127,8 +127,8 @@ class MatchScene extends Phaser.Scene {
     this.clockText = hudText(this, 14, 54, '', 17).setOrigin(0, 0.5);
     this.banner = hudText(this, VIEW_W / 2, 300, '', 84, GOLD).setVisible(false);
     this.hint = hudText(this, VIEW_W / 2, VIEW_H - 27, isTouch(this)
-      ? 'S loptom: DODAJ / UDARI (drži za jače) · bez lopte: promijeni igrača / klizi'
-      : 'Strelice / WASD · X: dodaj (drži za visoku), bez lopte mijenja igrača\nC: udari (drži za jače), bez lopte klizi · Esc: izbornik', 16);
+      ? 'S loptom: DODAJ / UDARI / U PROSTOR (drži za jače) · bez lopte: promijeni / klizi / pritisak'
+      : 'Strelice / WASD · X: dodaj (drži za visoku), bez lopte mijenja igrača · C: udari, bez lopte klizi\nV: lopta u prostor (drži za dalje), bez lopte suigrač pritišće · Esc: izbornik', 16);
     this.hintFading = false;
     this.notice = hudText(this, VIEW_W / 2, 420, 'ČEKAM PROTIVNIKA…', 34).setVisible(false);
     this.pingText = hudText(this, 14, 84, '', 17).setOrigin(0, 0.5);
@@ -153,7 +153,7 @@ class MatchScene extends Phaser.Scene {
     this.actionKeys = {};
     this.input.keyboard.on('keydown-ESC', () => this.toMenu());
     // a tap shorter than a frame is never seen as held, so remember it until a step has used it
-    this.tapped = { pass: false, shoot: false };
+    this.tapped = { pass: false, shoot: false, through: false };
     for (const action in ACTION_KEYS) {
       this.actionKeys[action] = ACTION_KEYS[action].map(name =>
         this.input.keyboard.addKey(name).on('down', () => { this.tapped[action] = true; }));
@@ -162,9 +162,13 @@ class MatchScene extends Phaser.Scene {
     this.touch = null;
     if (!isTouch(this)) return;
     const g = this.add.graphics().setScrollFactor(0).setDepth(4900);
-    const pads = { pass: { x: 800, y: 660, r: 58, color: 0x2f7fd0 }, shoot: { x: 935, y: 590, r: 64, color: 0xd8262c } };
-    for (const [pad, label] of [[pads.pass, 'DODAJ'], [pads.shoot, 'UDARI']]) {
-      this.add.text(pad.x, pad.y, label, { fontFamily: FONT, fontSize: 20, fontStyle: 'bold', color: '#ffffff' })
+    const pads = {
+      pass: { x: 800, y: 660, r: 58, color: 0x2f7fd0, label: 'DODAJ' },
+      shoot: { x: 935, y: 590, r: 64, color: 0xd8262c, label: 'UDARI' },
+      through: { x: 845, y: 515, r: 50, color: 0x2a9d55, label: 'PROSTOR' },
+    };
+    for (const pad of Object.values(pads)) {
+      this.add.text(pad.x, pad.y, pad.label, { fontFamily: FONT, fontSize: 20, fontStyle: 'bold', color: '#ffffff' })
         .setOrigin(0.5).setScrollFactor(0).setDepth(4901);
     }
     this.touch = { g, pads };
@@ -175,9 +179,8 @@ class MatchScene extends Phaser.Scene {
     const inp = {
       x: (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0),
       y: (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0),
-      pass: this.tapped.pass || this.actionKeys.pass.some(key => key.isDown),
-      shoot: this.tapped.shoot || this.actionKeys.shoot.some(key => key.isDown),
     };
+    for (const b of BUTTONS) inp[b] = this.tapped[b] || this.actionKeys[b].some(key => key.isDown);
     if (this.touch) this.readTouch(inp);
     return inp;
   }
@@ -191,12 +194,11 @@ class MatchScene extends Phaser.Scene {
         const dx = p.x - p.downX, dy = p.y - p.downY, d = Math.hypot(dx, dy);
         if (d > 10) { inp.x = dx / Math.max(d, STICK_R); inp.y = dy / Math.max(d, STICK_R); }
       } else {
-        const nearest = dist(p, pads.pass) < dist(p, pads.shoot);
-        inp[nearest ? 'pass' : 'shoot'] = true;
+        inp[BUTTONS.reduce((m, b) => dist(p, pads[b]) < dist(p, pads[m]) ? b : m)] = true;
       }
     }
     g.clear();
-    for (const name of ['pass', 'shoot']) {
+    for (const name of BUTTONS) {
       const pad = pads[name];
       g.fillStyle(pad.color, inp[name] ? 0.85 : 0.45).fillCircle(pad.x, pad.y, pad.r);
     }
@@ -235,7 +237,7 @@ class MatchScene extends Phaser.Scene {
       if (this.gone) continue;
       if (this.match.waiting) this.match.idle();
       else this.advance(inp);
-      this.tapped.pass = this.tapped.shoot = false;
+      for (const b of BUTTONS) this.tapped[b] = false;
     }
     for (const e of this.match.events) this.onEvent(e);
     this.match.events.length = 0;
@@ -351,7 +353,7 @@ class MatchScene extends Phaser.Scene {
   // After the final whistle any button asks for a new match, once those still held have been let
   // go. Online both have to ask. With the other player gone it leads back to the menu.
   waitForRematch(inp) {
-    const pressed = inp.pass || inp.shoot || fingers.size > 0;
+    const pressed = BUTTONS.some(b => inp[b]) || fingers.size > 0;
     if (!pressed) this.rematch = this.rematch || this.gone || this.sim.timer < BREAK_STEPS - 60;
     else if (this.rematch) {
       this.rematch = false;
@@ -421,7 +423,7 @@ class MatchScene extends Phaser.Scene {
     this.nameText.setPosition(x, project(y) + 20);
     if (!btn) return;
     const w = 56, high = btn === 'pass' ? power > LOFT_POWER : power > 0.8;
-    const color = btn === 'pass' ? (high ? 0xb58cff : 0x4da3ff) : high ? 0xff4136 : 0xffd23f;
+    const color = btn === 'through' ? 0x3ccf6e : btn === 'pass' ? (high ? 0xb58cff : 0x4da3ff) : high ? 0xff4136 : 0xffd23f;
     g.fillStyle(0x101522, 0.85).fillRect(x - w / 2 - 2, top - 30, w + 4, 11);
     g.fillStyle(color, 1).fillRect(x - w / 2, top - 28, w * power, 7);
   }

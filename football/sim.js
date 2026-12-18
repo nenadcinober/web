@@ -28,6 +28,7 @@ const TOUCH_EVERY = 11, TOUCH_LEAD = 30;      // dribble: steps between touches,
 const CLOSE_PULL = 0.14, CLOSE_GRIP = 0.4;    // close control when turning, stopping or trapping
 const CHARGE_STEPS = 45;                      // holding a button this long gives full power
 const LOFT_POWER = 0.45;                      // a pass held beyond this goes through the air
+const BUTTONS = ['pass', 'shoot', 'through'];
 const KICK_BUFFER = 14;                       // a kick released just before the ball arrives still counts
 const KICK_FREE = 16;                         // steps after a kick when the kicker leaves the ball alone
 const LOST_FREE = 26;                         // the same for a player who has just been robbed
@@ -113,7 +114,7 @@ function throwTo(p, m) {
 
 // what a snapshot holds: these fields as they are, and for each player a row of numbers
 const MATCH_FIELDS = ['score', 'dirs', 'half', 'clock', 'state', 'timer', 'setPiece', 'spotKick', 'nextKickoff',
-  'owner', 'lastTeam', 'toucher', 'passTo', 'kickTimer', 'control', 'ball', 'shootout'];
+  'owner', 'lastTeam', 'toucher', 'passTo', 'through', 'kickTimer', 'control', 'ball', 'shootout'];
 const PLAYER_FIELDS = ['x', 'y', 'vx', 'vy', 'face', 'run', 'actAge', 'touchIn', 'kickAge', 'headed', 'cool', 'think'];
 const ACTS = [null, 'slide', 'fall', 'dive', 'hold', 'throw', 'knees'];
 const round3 = v => Math.round(v * 1000) / 1000;
@@ -138,8 +139,9 @@ class Sim {
     this.players = [];
     for (let i = 0; i < TEAM_SIZE * 2; i++) this.players.push(this.newPlayer(i));
     // what each human side is doing: the player under control and the button being charged
-    this.control = [0, 1].map(team => ({ active: strikerOf(team), btn: null, power: 0, spent: true }));
+    this.control = [0, 1].map(team => ({ active: strikerOf(team), btn: null, power: 0, spent: true, press: false }));
     this.ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
+    this.through = false;                     // the last pass was into space: its man runs on to meet it
     this.toucher = 0;                         // the last man to play the ball, who gets the goal
     this.spotKick = null;                     // a penalty on its way: { guessed }
     this.kickoff(0);
@@ -252,7 +254,7 @@ class Sim {
     else this.award('freekick', on.team, clamp(x, 30, PITCH_L - 30), clamp(y, 30, PITCH_W - 30), FOUL_STEPS);
   }
 
-  // inputs[team]: { x, y: -1..1 stick, pass, shoot: held buttons }, or null for a CPU side
+  // inputs[team]: { x, y: -1..1 stick, pass, shoot, through: held buttons }, or null for a CPU side
   step(inputs) {
     if (++this.kickTimer > PASS_LIFE) this.passTo = -1;
     if (this.kickTimer > 60) this.spotKick = null;   // off the post: the keeper is free to move again
@@ -467,9 +469,11 @@ class Sim {
     }
     const p = this.players[c.active];
     const lost = owner ? owner.team !== team : dist(p, this.ball) > 220 && this.passTo !== c.active;
-    if (!inp.pass && !inp.shoot) c.spent = false;
+    const held = BUTTONS.find(b => inp[b]);
+    if (!held) c.spent = false;
+    c.press = this.state === 'play' && lost && Boolean(inp.through);    // calls a team-mate to the ball
     if (this.state !== 'play' || (c.btn && lost)) {
-      c.spent = inp.pass || inp.shoot;        // a button held since before the restart does not take it
+      c.spent = Boolean(held);                // a button held since before the restart does not take it
       c.btn = null;
       c.power = 0;
     } else if (c.btn) {
@@ -479,10 +483,10 @@ class Sim {
         c.btn = null;
         c.power = 0;
       }
-    } else if (!c.spent && (inp.pass || inp.shoot)) {
-      if (!lost) c.btn = inp.shoot ? 'shoot' : 'pass';
+    } else if (!c.spent && held) {
+      if (!lost) c.btn = inp.shoot ? 'shoot' : held;
       else {
-        c.spent = true;
+        c.spent = true;                       // pressing on into winning the ball back kicks nothing
         if (inp.pass && p.role) this.changePlayer(team);
         else if (inp.shoot && p.role && !p.act && !this.setPiece) this.start(p, 'slide', p.face);
       }
@@ -649,7 +653,8 @@ class Sim {
 
   kick(p, o, header = false) {
     const b = this.ball, q = p.queued, thrown = p.act === 'throw', penalty = this.setPiece && this.setPiece.kind === 'penalty';
-    const v = q.v || (thrown ? this.aimThrow(p, o) : q.kind === 'pass' ? this.aimPass(p, o, q.power) : this.aimShot(p, o, q.power));
+    const v = q.v || (thrown ? this.aimThrow(p, o) : q.kind === 'pass' ? this.aimPass(p, o, q.power)
+      : q.kind === 'through' ? this.aimThrough(p, o, q.power) : this.aimShot(p, o, q.power));
     if (!header && !thrown) this.applySkill(p, q.kind, v);
     const a = Math.atan2(v.vy, v.vx);
     if (header) {
@@ -667,6 +672,7 @@ class Sim {
     this.setPiece = null;
     if (penalty) this.spotKick = { guessed: false };
     this.passTo = v.to === undefined ? -1 : v.to;
+    this.through = q.kind === 'through';
     if (this.passTo >= 0) this.control[p.team].active = this.passTo;
     else if (!p.role) this.control[p.team].active = this.nearestOutfield(p.team, { x: p.x + v.vx * 40, y: p.y + v.vy * 40 }).id;
     this.events.push({ type: thrown ? 'touch' : 'kick', power: clamp(Math.hypot(v.vx, v.vy) / 20, 0.2, 1) });
@@ -694,6 +700,24 @@ class Sim {
   }
 
   // the stick picks a direction; the pass goes to the team-mate who best fits it
+  // Into the space ahead of a team-mate running at goal, further the longer it was held, for
+  // him to run onto. It still arrives rolling, so he meets it at a run.
+  aimThrough(p, o, power) {
+    const a = Math.hypot(o.x, o.y) > 0.2 ? Math.atan2(o.y, o.x) : p.face, goal = { x: ownLine(-p.dir), y: MID_Y };
+    const foes = this.players.filter(q => q.team !== p.team);
+    let best = null, bestScore = Infinity;
+    for (const m of this.players) {
+      if (m.team !== p.team || m === p || m.act || !m.role) continue;
+      const d = dist(p, m), off = Math.abs(wrapAngle(angleTo(p, m) - a)), room = (goal.x - m.x) * p.dir;
+      if (off > 0.8 || d < 60 || d > 900 || room < SPOT_X + 60) continue;
+      const lead = Math.min(120 + 260 * power, room - SPOT_X);                       // short of the keeper
+      const spot = offset(m, angleTo(m, { x: goal.x, y: MID_Y + (m.y - MID_Y) * 0.6 }), lead);   // bending in
+      const score = off * 400 + d * 0.3 - (m.x - p.x) * p.dir * 0.4 + (laneGap(foes, p, spot) > 30 ? 0 : 250);
+      if (score < bestScore) { best = { ...spot, vx: 0, vy: 0, id: m.id }; bestScore = score; }
+    }
+    return best ? rollTo(p, best) : launch(a, 9 + 6 * power, 0);
+  }
+
   aimPass(p, o, power) {
     const a = Math.hypot(o.x, o.y) > 0.2 ? Math.atan2(o.y, o.x) : p.face;
     const loft = power > LOFT_POWER;

@@ -37,8 +37,9 @@ function steer(p, to, look) {
 
 // the first point on the ball's path this player can reach in time
 function intercept(sim, p) {
-  const path = sim.path;
+  const path = sim.path, onward = sim.through && sim.passTo === p.id;
   for (let i = 0; i < path.length; i++) {
+    if (onward && (path[i].x - p.x) * p.dir < 0) continue;        // never back towards a through ball
     const need = Math.max(0, dist(p, path[i]) - 16) / (RUN_SPEED * 0.93);
     if (path[i].z <= REACH_Z && need <= i * PATH_STEP) return { x: path[i].x, y: path[i].y, t: i * PATH_STEP };
   }
@@ -112,6 +113,9 @@ function thinkTeam(sim, team, human, orders) {
   const chaser = sim.state === 'play' && !piece ? pickChaser(ctx) : null;
   const cover = owner && owner.team !== team && !piece ? pickCover(ctx, chaser) : null;
   const marks = ours ? null : markFoes(ctx, cover);
+  // a human holding the third button sends the nearest other man after the ball as well
+  const presser = human && sim.control[team].press && owner && !piece
+    ? mates.filter(p => p.role && p !== active && p !== chaser && !p.act).sort((a, b) => dist(a, ball) - dist(b, ball))[0] : null;
   for (const p of mates) {
     if (p.act && !holding(p)) continue;
     if (sim.shootout && !sim.isTaking(p) && (p.role || ours)) {            // the rest only watch
@@ -125,7 +129,7 @@ function thinkTeam(sim, team, human, orders) {
     else if (p.act === 'hold') o = keeperHolds(ctx, p);
     else if (p === owner) o = onTheBall(ctx, p);
     else if (p.role === 0) o = keepGoal(ctx, p, p === chaser);
-    else if (p === chaser) o = chase(ctx, p);
+    else if (p === chaser || p === presser) o = chase(ctx, p);
     else if (p === cover) o = steer(p, coverSpot(ctx), angleTo(p, ball));
     else o = offTheBall(ctx, p, marks && marks.get(p.id));
     orders[p.id] = o;
