@@ -56,24 +56,26 @@ function dressPlayers(scene, players, teams) {
 // ---- pitch, boards and stand: painted once into one wide texture ----
 
 const PITCH_TEX_X = -EDGE_X - 40;             // world x of the texture's left edge
+const TEX_TOP = -120, TEX_H = 960;            // world y of its top, and its height: more than a screen, for the view zoomed out
 
 const BOARDS_Y = project(-EDGE_Y), BOARDS_H = 34;
 const CROWD_ROWS = [];                        // screen y of the heads in each row
-for (let y = 22; y < BOARDS_Y - BOARDS_H + 8; y += 13) CROWD_ROWS.push(y);
+for (let y = TEX_TOP + 22; y < BOARDS_Y - BOARDS_H + 8; y += 13) CROWD_ROWS.push(y);
 
 function paintPitch(scene) {
   if (scene.textures.exists('pitch')) return;
   const w = PITCH_L - 2 * PITCH_TEX_X;
   const canvas = document.createElement('canvas');
   canvas.width = w;
-  canvas.height = VIEW_H;
+  canvas.height = TEX_H;
   const c = canvas.getContext('2d');
+  c.translate(0, -TEX_TOP);                   // paint in world y
   const X = x => x - PITCH_TEX_X;
   const boardsY = BOARDS_Y, boardH = BOARDS_H;
 
   // crowd: rows of heads under a dark roof
   c.fillStyle = '#1b2233';
-  c.fillRect(0, 0, w, boardsY);
+  c.fillRect(0, TEX_TOP, w, boardsY - TEX_TOP);
   const rnd = new Phaser.Math.RandomDataGenerator(['crowd']);
   const shirts = ['#d8262c', '#ffffff', '#2f5fc4', '#e9c33b', '#8891a5', '#c9532f', '#3f8f5a'];
   const skins = ['#e8b48a', '#d79f75', '#f0c6a0'];
@@ -89,17 +91,17 @@ function paintPitch(scene) {
     c.fillRect(0, y + 10, w, 4);
   }
   c.fillStyle = '#0f1420';
-  c.fillRect(0, 0, w, 12);
+  c.fillRect(0, TEX_TOP, w, 12);
 
   // grass in mown stripes
   const stripe = PITCH_L / 20;
   for (let i = -2; i < 22; i++) {
     c.fillStyle = i % 2 ? '#348c41' : '#3a9a48';
-    c.fillRect(X(i * stripe), boardsY, stripe, VIEW_H - boardsY);
+    c.fillRect(X(i * stripe), boardsY, stripe, TEX_TOP + TEX_H - boardsY);
   }
   for (let i = 0; i < 9000; i++) {
     c.fillStyle = rnd.frac() < 0.5 ? 'rgba(255,255,255,0.05)' : 'rgba(0,40,0,0.10)';
-    c.fillRect(rnd.between(0, w), rnd.between(boardsY, VIEW_H), 3, 1);
+    c.fillRect(rnd.between(0, w), rnd.between(boardsY, TEX_TOP + TEX_H), 3, 1);
   }
 
   // advertising boards along the far side
@@ -179,8 +181,8 @@ function drawGoal(scene, gx, d) {
 // A copy of every row of the crowd, lying over the original, so that the rows can jump.
 function crowdRows(scene) {
   const w = PITCH_L - 2 * PITCH_TEX_X;
-  return CROWD_ROWS.map(y => scene.add.image(PITCH_TEX_X, 0, 'pitch').setOrigin(0).setDepth(-999).setVisible(false)
-    .setCrop(0, y - 5, w, Math.min(13, BOARDS_Y - BOARDS_H - y + 5)));
+  return CROWD_ROWS.map(y => scene.add.image(PITCH_TEX_X, TEX_TOP, 'pitch').setOrigin(0).setDepth(-999).setVisible(false)
+    .setCrop(0, y - 5 - TEX_TOP, w, Math.min(13, BOARDS_Y - BOARDS_H - y + 5)));
 }
 
 // falls in front of everything but the lettering, for so many milliseconds

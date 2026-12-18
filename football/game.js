@@ -4,6 +4,8 @@ const STEP_MS = 1000 / 60;
 const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
+// the pitch is seen from further away than it is drawn; a phone keeps the players a little bigger
+const ZOOM = 0.8, TOUCH_ZOOM = 0.88;
 const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
 // the left hand on S and D with the thumb on the space bar for sprint, the right on the arrows; the
 // old keys still work. The simulation's through ball is left without a button: players found it no use
@@ -58,7 +60,7 @@ class MatchScene extends Phaser.Scene {
     this.rematch = false;                     // all buttons let go since the final whistle
     this.roll = { x: 0, y: 0 };
 
-    this.add.image(PITCH_TEX_X, 0, 'pitch').setOrigin(0).setDepth(-1000);
+    this.add.image(PITCH_TEX_X, TEX_TOP, 'pitch').setOrigin(0).setDepth(-1000);
     drawGoal(this, 0, -1);
     drawGoal(this, PITCH_L, 1);
     this.ballShadow = this.add.ellipse(0, 0, 20, 9, 0x000000, 0.35).setDepth(-500);
@@ -70,11 +72,15 @@ class MatchScene extends Phaser.Scene {
     this.ballG = this.add.graphics();
     this.unpainted = runningPictures(this.sim.players);
     this.markerG = this.add.graphics().setDepth(4000);
-    this.nameText = hudText(this, 0, 0, '', 15).setScrollFactor(1).setDepth(4001).setStroke('#101522', 4);
+    this.nameText = hudText(this, 0, 0, '', 18).setScrollFactor(1).setDepth(4001).setStroke('#101522', 4);
 
-    this.cameras.main.setBounds(PITCH_TEX_X, 0, PITCH_L - 2 * PITCH_TEX_X, VIEW_H);
+    this.cameras.main.setZoom(isTouch(this) ? TOUCH_ZOOM : ZOOM).setBounds(PITCH_TEX_X, TEX_TOP, PITCH_L - 2 * PITCH_TEX_X, TEX_H);
     this.camX = this.sim.ball.x;
     this.crowd = crowdRows(this);
+    // the lettering, radar and touch pads keep their size on a camera of their own
+    this.hudCamera = this.cameras.add(0, 0, VIEW_W, VIEW_H);
+    this.sorted = new WeakSet();
+    this.events.on('prerender', () => this.sortLayers());
 
     this.createHud();
     this.createControls();
@@ -382,22 +388,33 @@ class MatchScene extends Phaser.Scene {
     if (this.clockText.text !== str) this.clockText.setText(str);
   }
 
+  // Whatever stays put on the screen goes to the HUD camera, the rest to the pitch camera. Done just
+  // before drawing, so that objects made at any time, and given their scroll factor after, are caught.
+  sortLayers() {
+    for (const o of this.children.list) {
+      if (this.sorted.has(o)) continue;
+      this.sorted.add(o);
+      (o.scrollFactorX === 0 ? this.cameras.main : this.hudCamera).ignore(o);
+    }
+  }
+
   // follow the ball, looking ahead of it and towards the goal under attack
   moveCamera() {
     const { ball, owner, lastTeam } = this.sim;
     const party = this.sim.party();
     const ahead = owner >= 0 ? this.sim.dirs[lastTeam] * 110 : clamp(ball.vx * 16, -170, 170);
     this.camX += ((party ? party.hero.x : ball.x + ahead) - this.camX) * 0.06;
-    this.camX = clamp(this.camX, PITCH_TEX_X + VIEW_W / 2, PITCH_L - PITCH_TEX_X - VIEW_W / 2);
+    const half = VIEW_W / 2 / this.cameras.main.zoom;
+    this.camX = clamp(this.camX, PITCH_TEX_X + half, PITCH_L - PITCH_TEX_X - half);
   }
 
   draw(t) {
     const { players, ball, control } = this.sim, old = this.prev, drift = this.drift;
     const mix = (from, to) => from + (to - from) * t;
-    this.cameras.main.scrollX = this.camX - VIEW_W / 2;
+    this.cameras.main.centerOn(this.camX, (project(0) + project(PITCH_W)) / 2);
 
     const party = this.sim.party(), beat = this.sim.timer - t;
-    this.crowd.forEach((row, i) => row.setVisible(party !== null).setY(-Math.abs(Math.sin(beat * 0.16 + i * 1.3)) * 7));
+    this.crowd.forEach((row, i) => row.setVisible(party !== null).setY(TEX_TOP - Math.abs(Math.sin(beat * 0.16 + i * 1.3)) * 7));
     this.ringG.setVisible(!party);
     this.nameText.setVisible(!party);
     this.markerG.clear();

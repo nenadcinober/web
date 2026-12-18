@@ -29,7 +29,7 @@ function hudButton(scene, x, y, str, size, action) {
 function paintBackdrop(scene) {
   Sound.use(scene.sound);
   paintPitch(scene);
-  scene.add.image(VIEW_W / 2, 0, 'pitch').setOrigin(0.5, 0);
+  scene.add.image(VIEW_W / 2, TEX_TOP, 'pitch').setOrigin(0.5, 0);
   scene.add.rectangle(VIEW_W / 2, VIEW_H / 2 + 60, 760, 520, 0x101522, 0.85).setStrokeStyle(4, 0xffffff, 0.9);
 }
 
