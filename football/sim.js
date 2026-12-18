@@ -56,9 +56,9 @@ const PATH_STEP = 4, PATH_LEN = 30;           // look-ahead of the ball, sampled
 // how readily it wins the ball off a dribbler, and how close it keeps the ball when pressed
 const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65, tackle: 3, close: 1 };
 const CPU_LEVELS = [
-  { pace: 0.8, delay: 2.6, error: 2, press: 0.5, tight: 0.15, tackle: 0.35, close: 0 },
-  { pace: 0.9, delay: 1.5, error: 1.4, press: 0.68, tight: 0.35, tackle: 0.6, close: 0.2 },
-  { pace: 0.97, delay: 1, error: 1, press: 0.85, tight: 0.6, tackle: 0.9, close: 0.5 },
+  { pace: 0.75, delay: 3.2, error: 2.3, press: 0.4, tight: 0.05, tackle: 0.25, close: 0 },
+  { pace: 0.78, delay: 2.8, error: 2.1, press: 0.47, tight: 0.12, tackle: 0.3, close: 0 },
+  { pace: 0.86, delay: 1.9, error: 1.75, press: 0.6, tight: 0.27, tackle: 0.5, close: 0.1 },
 ];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
