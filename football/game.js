@@ -5,7 +5,8 @@ const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
 const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
-const ACTION_KEYS = { pass: ['X', 'J'], shoot: ['C', 'K'], through: ['V', 'L'] };
+// FIFA's keys, and the old ones as well
+const ACTION_KEYS = { pass: ['S', 'X'], shoot: ['D', 'C'], through: ['W', 'V'] };
 
 // Fingers on the screen, in game coordinates. Phaser drops moves that leave the canvas, but on
 // a wide phone the thumbs rest on the bars beside it, so track them on the whole page instead.
@@ -118,7 +119,7 @@ class MatchScene extends Phaser.Scene {
 
   endLabel() {
     const to = this.gone ? 'izbornik' : this.contest ? 'nastavi' : 'nova utakmica';
-    return this.touch ? `Dodir: ${to}` : `X ili C: ${to}`;
+    return this.touch ? `Dodir: ${to}` : `S ili D: ${to}`;
   }
 
   createHud() {
@@ -128,7 +129,7 @@ class MatchScene extends Phaser.Scene {
     this.banner = hudText(this, VIEW_W / 2, 300, '', 84, GOLD).setVisible(false);
     this.hint = hudText(this, VIEW_W / 2, VIEW_H - 27, isTouch(this)
       ? 'S loptom: DODAJ / UDARI / U PROSTOR (drži za jače) · bez lopte: promijeni / klizi / pritisak'
-      : 'Strelice / WASD · X: dodaj (drži za visoku), bez lopte mijenja igrača · C: udari, bez lopte klizi\nV: lopta u prostor (drži za dalje), bez lopte suigrač pritišće · Esc: izbornik', 16);
+      : 'Strelice: trči · S: dodaj (drži za visoku), bez lopte mijenja igrača · D: udari, bez lopte klizi\nW: lopta u prostor (drži za dalje), bez lopte suigrač pritišće · Esc: izbornik', 16);
     this.hintFading = false;
     this.notice = hudText(this, VIEW_W / 2, 420, 'ČEKAM PROTIVNIKA…', 34).setVisible(false);
     this.pingText = hudText(this, 14, 84, '', 17).setOrigin(0, 0.5);
@@ -148,7 +149,7 @@ class MatchScene extends Phaser.Scene {
   createControls() {
     const K = Phaser.Input.Keyboard.KeyCodes;
     this.keys = this.input.keyboard.addKeys({
-      left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN, a: K.A, d: K.D, w: K.W, s: K.S,
+      left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN,
     });
     this.actionKeys = {};
     this.input.keyboard.on('keydown-ESC', () => this.toMenu());
@@ -177,8 +178,8 @@ class MatchScene extends Phaser.Scene {
   readInput() {
     const k = this.keys;
     const inp = {
-      x: (k.right.isDown || k.d.isDown ? 1 : 0) - (k.left.isDown || k.a.isDown ? 1 : 0),
-      y: (k.down.isDown || k.s.isDown ? 1 : 0) - (k.up.isDown || k.w.isDown ? 1 : 0),
+      x: (k.right.isDown ? 1 : 0) - (k.left.isDown ? 1 : 0),
+      y: (k.down.isDown ? 1 : 0) - (k.up.isDown ? 1 : 0),
     };
     for (const b of BUTTONS) inp[b] = this.tapped[b] || this.actionKeys[b].some(key => key.isDown);
     if (this.touch) this.readTouch(inp);
@@ -296,7 +297,7 @@ class MatchScene extends Phaser.Scene {
       this.showBanner('JEDANAESTERCI', 70, 3500, this.you);
     } else if (e.type === 'out') {
       this.showBanner(BANNERS[e.kind], 60, 1100, e.team);
-      if (e.kind === 'penalty') this.showHint(e.team === this.you ? `Smjer gore / dolje bira kut, ${this.touch ? 'UDARI' : 'C'} puca` : 'Drži gore ili dolje: tamo će se baciti vratar');
+      if (e.kind === 'penalty') this.showHint(e.team === this.you ? `Smjer gore / dolje bira kut, ${this.touch ? 'UDARI' : 'D'} puca` : 'Drži gore ili dolje: tamo će se baciti vratar');
     } else if (e.type === 'half') this.showBanner('POLUVRIJEME', 80, 3500, this.you);
     else if (e.type === 'full') this.showResult();
   }

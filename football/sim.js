@@ -16,15 +16,17 @@ const EDGE_X = 150, EDGE_Y = 60;              // run-off around the pitch before
 
 const TEAM_SIZE = 7;                          // the first of each team is the goalkeeper
 const RUN_SPEED = 4.4, RUN_ACCEL = 0.18, TURN_RATE = 0.26;
-const DRIBBLE_PACE = 0.9, HOLD_PACE = 0.6;    // slower with the ball at the feet, or in the hands
+const DRIBBLE_PACE = 0.94, HOLD_PACE = 0.6;   // slower with the ball at the feet, or in the hands
 const BODY = 24;                              // players closer than this push each other apart
 const GRAVITY = 0.35, ROLL = 0.985, AIR = 0.996, BOUNCE = 0.58;
 
 const REACH = 42, REACH_Z = 40;               // how far, and how high, a foot gets to the ball
 const FAST_BALL = 9, BLOCK_REACH = 24;        // opponents cut out a pass, or any ball this fast, only from close by
-const STEAL_REACH = 18;                       // an opponent this near, and nearer than the dribbler, takes it
+const STEAL_REACH = 18;                       // an opponent this near, and nearer than the dribbler, may take it
+const STEAL_CHANCE = 0.2;                     // each step, for an average tackler with full skill
 const HEAD_REACH = 32, HEAD_Z = 92;
 const TOUCH_EVERY = 11, TOUCH_LEAD = 30;      // dribble: steps between touches, distance knocked ahead
+const TIGHT_LEAD = 17, TIGHT_NEAR = 110;      // the lead with an opponent this near
 const CLOSE_PULL = 0.14, CLOSE_GRIP = 0.4;    // close control when turning, stopping or trapping
 const CHARGE_STEPS = 45;                      // holding a button this long gives full power
 const LOFT_POWER = 0.45;                      // a pass held beyond this goes through the air
@@ -48,12 +50,13 @@ const PASS_LIFE = 110;                        // after this long a pass is just 
 const PATH_STEP = 4, PATH_LEN = 30;           // look-ahead of the ball, sampled every 4 steps
 
 // how good a side is: running pace, time taken over decisions, size of shooting errors, how far
-// up the pitch (as a share of it, from the own goal) it goes to win the ball, how tightly it marks
-const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65 };
+// up the pitch (as a share of it, from the own goal) it goes to win the ball, how tightly it marks,
+// how readily it wins the ball off a dribbler, and how close it keeps the ball when pressed
+const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65, tackle: 3, close: 1 };
 const CPU_LEVELS = [
-  { pace: 0.8, delay: 2.6, error: 2, press: 0.5, tight: 0.15 },
-  { pace: 0.9, delay: 1.5, error: 1.4, press: 0.68, tight: 0.35 },
-  { pace: 0.97, delay: 1, error: 1, press: 0.85, tight: 0.6 },
+  { pace: 0.8, delay: 2.6, error: 2, press: 0.5, tight: 0.15, tackle: 0.35, close: 0 },
+  { pace: 0.9, delay: 1.5, error: 1.4, press: 0.68, tight: 0.35, tackle: 0.6, close: 0.2 },
+  { pace: 0.97, delay: 1, error: 1, press: 0.85, tight: 0.6, tackle: 0.9, close: 0.5 },
 ];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -563,8 +566,11 @@ class Sim {
     let next = near[0];
     if (owner && near.includes(owner)) {
       const thief = near.find(p => p.team !== owner.team);
-      const reach = thief && STEAL_REACH * (1 + 0.2 * (edge(thief, 'duel') - edge(owner, 'duel')));
-      next = thief && dist(thief, b) < reach && dist(thief, b) + 6 < dist(owner, b) ? thief : owner;
+      // a tackle takes a moment, so a quick dribbler can still get away
+      const duel = thief ? edge(thief, 'duel') - edge(owner, 'duel') : 0, reach = STEAL_REACH * (1 + 0.2 * duel);
+      const wins = thief && dist(thief, b) < reach && dist(thief, b) + 6 < dist(owner, b)
+        && random() < STEAL_CHANCE * this.skills[thief.team].tackle * (1 + 0.4 * duel);
+      next = wins ? thief : owner;
       if (next === thief) {
         owner.cool = LOST_FREE;
         this.events.push({ type: 'tackle' });
@@ -758,14 +764,17 @@ class Sim {
     const ahead = dx * fx + dy * fy, aside = Math.abs(dx * fy - dy * fx);
     const running = Math.hypot(p.vx, p.vy) > RUN_SPEED * 0.6;
     const incoming = Math.hypot(b.vx - p.vx, b.vy - p.vy) > 5;
-    const toX = fx * TOUCH_LEAD - dx, toY = fy * TOUCH_LEAD - dy;
+    // close control with someone at him
+    const pressed = this.players.some(q => q.team !== p.team && dist(q, p) < TIGHT_NEAR);
+    const lead = pressed ? TOUCH_LEAD - (TOUCH_LEAD - TIGHT_LEAD) * this.skills[p.team].close : TOUCH_LEAD;
+    const toX = fx * lead - dx, toY = fy * lead - dy;
     b.vz = Math.min(b.vz, 0);
 
     if (!running || incoming || ahead < 4 || aside > 12) {
       b.vx += (p.vx + toX * CLOSE_PULL - b.vx) * CLOSE_GRIP;
       b.vy += (p.vy + toY * CLOSE_PULL - b.vy) * CLOSE_GRIP;
       if (p.touchIn === 0 && (running || incoming)) this.touch(p);
-    } else if (p.touchIn === 0 && ahead < TOUCH_LEAD * 0.75) {
+    } else if (p.touchIn === 0 && ahead < lead * 0.75) {
       const rolled = (1 - Math.pow(ROLL, TOUCH_EVERY)) / (1 - ROLL);   // distance per unit of speed
       b.vx = (p.vx * TOUCH_EVERY + toX) / rolled;
       b.vy = (p.vy * TOUCH_EVERY + toY) / rolled;
