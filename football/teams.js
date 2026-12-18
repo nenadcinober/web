@@ -9,7 +9,7 @@ const AVERAGE = { pace: 5, shot: 5, pass: 5, duel: 5, keep: 5 };
 
 // shirt, shorts, socks, trim
 const TEAMS = [
-  ['GRUNTOVEC', [0xd8262c, 0xffffff, 0xd8262c, 0xffffff], 'Cinober 6, Besni 4357, Martin 4456, Regica 7565, Draž 5677, Gabor 5556, Dudek 6745'],
+  ['GRUNTOVEC', [0xd8262c, 0xffffff, 0xd8262c, 0xffffff], 'Pišpek 6, Besni 4357, Štefek 4456, Presvetli 7565, Cinober 5677, Martin 5556, Dudek 6745'],
   ['HLEBINE', [0x2a5fd0, 0x16306e, 0xffffff, 0xffffff], 'Generalić 5, Krsto 5346, Ivek 4356, Franjo 6564, Mirko 5576, Štef 6555, Jožek 5654'],
   ['KOPRIVNICA', [0xf4f4f4, 0x2a5fd0, 0xf4f4f4, 0x2a5fd0], 'Vegeta 7, Lojz 6468, Zlatko 6457, Robi 7676, Igor 6787, Dario 7666, Kruno 7855'],
   ['ĐURĐEVAC', [0xf2c230, 0x23232b, 0xf2c230, 0x23232b], 'Picok 7, Tuna 5358, Blaž 5347, Pero 7555, Legenda 6676, Mato 6565, Ulama 6756'],
