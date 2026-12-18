@@ -5,8 +5,11 @@ const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
 const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
-// FIFA's keys, and the old ones as well
-const ACTION_KEYS = { pass: ['S', 'X'], shoot: ['D', 'C'], through: ['W', 'V'] };
+// the left hand on A S D with the thumb on the space bar for sprint, the right on the arrows; the
+// old keys still work
+const ACTION_KEYS = { pass: ['S', 'X'], shoot: ['D', 'C'], through: ['A', 'V'] };
+const SPRINT_KEYS = ['SPACE', 'SHIFT'];
+const SPRINT_STICK = 1.4;                     // on a touch screen the stick pushed this far out sprints
 
 // Fingers on the screen, in game coordinates. Phaser drops moves that leave the canvas, but on
 // a wide phone the thumbs rest on the bars beside it, so track them on the whole page instead.
@@ -128,8 +131,8 @@ class MatchScene extends Phaser.Scene {
     this.clockText = hudText(this, 14, 54, '', 17).setOrigin(0, 0.5);
     this.banner = hudText(this, VIEW_W / 2, 300, '', 84, GOLD).setVisible(false);
     this.hint = hudText(this, VIEW_W / 2, VIEW_H - 27, isTouch(this)
-      ? 'S loptom: DODAJ / UDARI / U PROSTOR (drži za jače) · bez lopte: promijeni / klizi / pritisak'
-      : 'Strelice: trči · S: dodaj (drži za visoku), bez lopte mijenja igrača · D: udari, bez lopte klizi\nW: lopta u prostor (drži za dalje), bez lopte suigrač pritišće · Esc: izbornik', 16);
+      ? 'Palac do ruba: sprint · s loptom DODAJ / UDARI / PROSTOR (drži za jače) · bez lopte: promijeni / klizi / pritisak'
+      : 'Strelice: trči · Razmak: sprint · S: dodaj (drži za visoku), bez lopte mijenja igrača · D: udari, bez lopte klizi\nA: lopta u prostor (drži za dalje), bez lopte suigrač pritišće · Esc: izbornik', 16);
     this.hintFading = false;
     this.notice = hudText(this, VIEW_W / 2, 420, 'ČEKAM PROTIVNIKA…', 34).setVisible(false);
     this.pingText = hudText(this, 14, 84, '', 17).setOrigin(0, 0.5);
@@ -152,6 +155,7 @@ class MatchScene extends Phaser.Scene {
       left: K.LEFT, right: K.RIGHT, up: K.UP, down: K.DOWN,
     });
     this.actionKeys = {};
+    this.sprintKeys = SPRINT_KEYS.map(name => this.input.keyboard.addKey(name));
     this.input.keyboard.on('keydown-ESC', () => this.toMenu());
     // a tap shorter than a frame is never seen as held, so remember it until a step has used it
     this.tapped = { pass: false, shoot: false, through: false };
@@ -182,6 +186,7 @@ class MatchScene extends Phaser.Scene {
       y: (k.down.isDown ? 1 : 0) - (k.up.isDown ? 1 : 0),
     };
     for (const b of BUTTONS) inp[b] = this.tapped[b] || this.actionKeys[b].some(key => key.isDown);
+    inp.sprint = this.sprintKeys.some(key => key.isDown);
     if (this.touch) this.readTouch(inp);
     return inp;
   }
@@ -194,6 +199,7 @@ class MatchScene extends Phaser.Scene {
         stick = p;
         const dx = p.x - p.downX, dy = p.y - p.downY, d = Math.hypot(dx, dy);
         if (d > 10) { inp.x = dx / Math.max(d, STICK_R); inp.y = dy / Math.max(d, STICK_R); }
+        if (d > STICK_R * SPRINT_STICK) inp.sprint = true;
       } else {
         inp[BUTTONS.reduce((m, b) => dist(p, pads[b]) < dist(p, pads[m]) ? b : m)] = true;
       }
@@ -419,6 +425,12 @@ class MatchScene extends Phaser.Scene {
     this.ringG.setPosition(x, project(y) + 1);
     g.fillStyle(0x101522, 1).fillTriangle(x - 11, top - 13, x + 11, top - 13, x, top + 3);
     g.fillStyle(0xffe14d, 1).fillTriangle(x - 7, top - 11, x + 7, top - 11, x, top - 1);
+    const { stamina } = this.sim.control[this.you];
+    if (stamina < 1) {                        // a thin bar under his name, red when nearly empty
+      const feet = project(y);
+      g.fillStyle(0x101522, 0.85).fillRect(x - 21, feet + 30, 42, 6);
+      g.fillStyle(stamina < 0.25 ? 0xff4136 : 0x7ee081, 1).fillRect(x - 20, feet + 31, 40 * stamina, 4);
+    }
     const man = this.sim.players[this.sim.control[this.you].active], { name } = this.teams[man.team].players[man.role];
     if (this.nameText.text !== name) this.nameText.setText(name);
     this.nameText.setPosition(x, project(y) + 20);

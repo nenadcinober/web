@@ -9,7 +9,7 @@
 // the id back (disconnect() keeps the data channel), so the next two can meet. A private room
 // is the same with the room code in the id.
 
-const LOBBY = 'cinober-football-v4-';         // new version when messages change, so old pages do not meet new ones
+const LOBBY = 'cinober-football-v5-';         // new version when messages change, so old pages do not meet new ones
 const NO_SERVER = 'Ne mogu do servera za spajanje.\nProvjeri vezu i pokušaj ponovo.';
 const CONNECT_MS = 12000, SILENCE_MS = 12000;
 

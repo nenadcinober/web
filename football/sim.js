@@ -17,6 +17,8 @@ const EDGE_X = 150, EDGE_Y = 60;              // run-off around the pitch before
 const TEAM_SIZE = 7;                          // the first of each team is the goalkeeper
 const RUN_SPEED = 4.4, RUN_ACCEL = 0.18, TURN_RATE = 0.26;
 const DRIBBLE_PACE = 0.94, HOLD_PACE = 0.6;   // slower with the ball at the feet, or in the hands
+const SPRINT_PACE = 1.25;                     // the man under control, while his stamina lasts
+const SPRINT_STEPS = 200, REST_STEPS = 420;   // steps that empty a full stamina, and that fill an empty one
 const BODY = 24;                              // players closer than this push each other apart
 const GRAVITY = 0.35, ROLL = 0.985, AIR = 0.996, BOUNCE = 0.58;
 
@@ -142,7 +144,7 @@ class Sim {
     this.players = [];
     for (let i = 0; i < TEAM_SIZE * 2; i++) this.players.push(this.newPlayer(i));
     // what each human side is doing: the player under control and the button being charged
-    this.control = [0, 1].map(team => ({ active: strikerOf(team), btn: null, power: 0, spent: true, press: false }));
+    this.control = [0, 1].map(team => ({ active: strikerOf(team), btn: null, power: 0, spent: true, press: false, sprint: false, stamina: 1 }));
     this.ball = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 };
     this.through = false;                     // the last pass was into space: its man runs on to meet it
     this.toucher = 0;                         // the last man to play the ball, who gets the goal
@@ -257,7 +259,7 @@ class Sim {
     else this.award('freekick', on.team, clamp(x, 30, PITCH_L - 30), clamp(y, 30, PITCH_W - 30), FOUL_STEPS);
   }
 
-  // inputs[team]: { x, y: -1..1 stick, pass, shoot, through: held buttons }, or null for a CPU side
+  // inputs[team]: { x, y: -1..1 stick, pass, shoot, through, sprint: held buttons }, or null for a CPU side
   step(inputs) {
     if (++this.kickTimer > PASS_LIFE) this.passTo = -1;
     if (this.kickTimer > 60) this.spotKick = null;   // off the post: the keeper is free to move again
@@ -380,7 +382,8 @@ class Sim {
     if (p.queued && --p.queued.ttl <= 0) p.queued = null;
     if (p.act && !holding(p)) this.lunge(p);
     else {
-      const pace = this.isTaking(p) ? 0 : RUN_SPEED * this.skills[p.team].pace * (1 + 0.07 * edge(p, 'pace')) * (p.act === 'hold' ? HOLD_PACE : this.owner === p.id ? DRIBBLE_PACE : 1);
+      const pace = this.isTaking(p) ? 0 : RUN_SPEED * this.skills[p.team].pace * (1 + 0.07 * edge(p, 'pace')) * (p.act === 'hold' ? HOLD_PACE : this.owner === p.id ? DRIBBLE_PACE : 1)
+        * (this.control[p.team].sprint && this.control[p.team].active === p.id ? SPRINT_PACE : 1);
       const len = Math.hypot(o.x, o.y), k = len > 1 ? 1 / len : 1;
       p.vx += (o.x * k * pace - p.vx) * RUN_ACCEL;
       p.vy += (o.y * k * pace - p.vy) * RUN_ACCEL;
@@ -475,6 +478,9 @@ class Sim {
     const held = BUTTONS.find(b => inp[b]);
     if (!held) c.spent = false;
     c.press = this.state === 'play' && lost && Boolean(inp.through);    // calls a team-mate to the ball
+    // sprinting empties the stamina; it fills up again only once the button is let go
+    c.sprint = this.state === 'play' && Boolean(inp.sprint) && c.stamina > 0 && Math.hypot(inp.x, inp.y) > 0.2;
+    c.stamina = clamp(c.stamina + (c.sprint ? -1 / SPRINT_STEPS : inp.sprint ? 0 : 1 / REST_STEPS), 0, 1);
     if (this.state !== 'play' || (c.btn && lost)) {
       c.spent = Boolean(held);                // a button held since before the restart does not take it
       c.btn = null;

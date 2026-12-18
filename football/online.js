@@ -9,7 +9,7 @@ const RESENT = 6;                             // inputs repeated in every messag
 const MAX_AHEAD = 45;                         // steps the guest may run ahead of the last confirmed one
 const AWAY_MS = 1000;                         // the host waits when nothing has come for this long
 
-const NO_INPUT = { x: 0, y: 0, pass: false, shoot: false, through: false };
+const NO_INPUT = { x: 0, y: 0, pass: false, shoot: false, through: false, sprint: false };
 
 class CpuMatch {
   constructor(level, squads, knockout) {
@@ -156,6 +156,6 @@ function isState({ at, host, sim, ev }) {
     && sim.players.every(row => Array.isArray(row) && PLAYER_FIELDS.every((f, k) => isNumber(row[k])));
 }
 
-const packInput = i => [Math.round(i.x * 100), Math.round(i.y * 100), (i.pass ? 1 : 0) + (i.shoot ? 2 : 0) + (i.through ? 4 : 0)];
+const packInput = i => [Math.round(i.x * 100), Math.round(i.y * 100), (i.pass ? 1 : 0) + (i.shoot ? 2 : 0) + (i.through ? 4 : 0) + (i.sprint ? 8 : 0)];
 const axis = v => clamp(Number(v) / 100 || 0, -1, 1);
-const unpackInput = ([x, y, buttons]) => ({ x: axis(x), y: axis(y), pass: (buttons & 1) > 0, shoot: (buttons & 2) > 0, through: (buttons & 4) > 0 });
+const unpackInput = ([x, y, buttons]) => ({ x: axis(x), y: axis(y), pass: (buttons & 1) > 0, shoot: (buttons & 2) > 0, through: (buttons & 4) > 0, sprint: (buttons & 8) > 0 });
