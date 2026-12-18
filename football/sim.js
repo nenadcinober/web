@@ -53,12 +53,13 @@ const PATH_STEP = 4, PATH_LEN = 30;           // look-ahead of the ball, sampled
 
 // how good a side is: running pace, time taken over decisions, size of shooting errors, how far
 // up the pitch (as a share of it, from the own goal) it goes to win the ball, how tightly it marks,
-// how readily it wins the ball off a dribbler, and how close it keeps the ball when pressed
-const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65, tackle: 3, close: 1 };
+// how readily it wins the ball off a dribbler, how close it keeps the ball when pressed, and how far its
+// keeper reaches and how quickly he reacts
+const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65, tackle: 3, close: 1, keeper: 1 };
 const CPU_LEVELS = [
-  { pace: 0.75, delay: 3.2, error: 2.3, press: 0.4, tight: 0.05, tackle: 0.25, close: 0 },
-  { pace: 0.78, delay: 2.8, error: 2.1, press: 0.47, tight: 0.12, tackle: 0.3, close: 0 },
-  { pace: 0.86, delay: 1.9, error: 1.75, press: 0.6, tight: 0.27, tackle: 0.5, close: 0.1 },
+  { pace: 0.75, delay: 3.2, error: 2.3, press: 0.4, tight: 0.05, tackle: 0.25, close: 0, keeper: 0.95 },
+  { pace: 0.78, delay: 2.8, error: 2.1, press: 0.47, tight: 0.12, tackle: 0.3, close: 0, keeper: 0.95 },
+  { pace: 0.86, delay: 1.9, error: 1.75, press: 0.6, tight: 0.27, tackle: 0.5, close: 0.1, keeper: 0.94 },
 ];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -639,14 +640,15 @@ class Sim {
     const b = this.ball, owner = this.players[this.owner];
     if (p.cool || p.act === 'fall' || p.act === 'slide' || !this.inOwnBox(p, b)) return false;
     if (owner && owner.team === p.team) return false;
+    const reach = this.skills[p.team].keeper;
     let d = dist(p, b), top = HAND_Z;
     if (p.act === 'dive') {                   // the whole stretched body, from the feet to the hands
-      const along = clamp((b.x - p.x) * Math.cos(p.face) + (b.y - p.y) * Math.sin(p.face), 0, DIVE_REACH);
+      const along = clamp((b.x - p.x) * Math.cos(p.face) + (b.y - p.y) * Math.sin(p.face), 0, DIVE_REACH * reach);
       d = Math.hypot(b.x - p.x - Math.cos(p.face) * along, b.y - p.y - Math.sin(p.face) * along);
       top = HAND_Z - 14;
     }
     const hands = edge(p, 'keep');
-    if (d > HAND_REACH * (1 + 0.12 * hands) || b.z > top) return false;
+    if (d > HAND_REACH * reach * (1 + 0.12 * hands) || b.z > top) return false;
     const speed = Math.hypot(b.vx, b.vy);
     if (owner) owner.cool = LOST_FREE;
     this.events.push({ type: 'save' });

@@ -387,7 +387,7 @@ function facePenalty({ sim, dir, human, ball }, p) {
 
 function keepGoal({ sim, team, dir, ball, owner }, p, chasing) {
   const gx = ownLine(dir), look = angleTo(p, ball);
-  const shot = sim.lastTeam !== team && !owner && sim.kickTimer > KEEPER_REACTION * sim.skills[team].delay * (1 - 0.3 * edge(p, 'keep')) ? shotLine(sim, gx, p) : null;
+  const shot = sim.lastTeam !== team && !owner && sim.kickTimer > KEEPER_REACTION * sim.skills[team].delay / sim.skills[team].keeper * (1 - 0.3 * edge(p, 'keep')) ? shotLine(sim, gx, p) : null;
   if (shot) {
     const dy = shot.y - p.y, gap = Math.abs(dy) - HAND_REACH * 0.6;
     if (gap <= 0) return { x: 0, y: 0, look };

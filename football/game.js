@@ -4,8 +4,7 @@ const STEP_MS = 1000 / 60;
 const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
-// the pitch is seen from further away than it is drawn; a phone keeps the players a little bigger
-const ZOOM = 0.8, TOUCH_ZOOM = 0.88;
+const ZOOM = 0.9;                             // the pitch is seen from further away than it is drawn
 const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
 // the left hand on S and D with the thumb on the space bar for sprint, the right on the arrows; the
 // old keys still work. The simulation's through ball is left without a button: players found it no use
@@ -74,7 +73,7 @@ class MatchScene extends Phaser.Scene {
     this.markerG = this.add.graphics().setDepth(4000);
     this.nameText = hudText(this, 0, 0, '', 18).setScrollFactor(1).setDepth(4001).setStroke('#101522', 4);
 
-    this.cameras.main.setZoom(isTouch(this) ? TOUCH_ZOOM : ZOOM).setBounds(PITCH_TEX_X, TEX_TOP, PITCH_L - 2 * PITCH_TEX_X, TEX_H);
+    this.cameras.main.setZoom(ZOOM).setBounds(PITCH_TEX_X, TEX_TOP, PITCH_L - 2 * PITCH_TEX_X, TEX_H);
     this.camX = this.sim.ball.x;
     this.crowd = crowdRows(this);
     // the lettering, radar and touch pads keep their size on a camera of their own
