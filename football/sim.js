@@ -31,6 +31,7 @@ const TOUCH_EVERY = 11, TOUCH_LEAD = 30;      // dribble: steps between touches,
 const TIGHT_LEAD = 17, TIGHT_NEAR = 110;      // the lead with an opponent this near
 const CLOSE_PULL = 0.14, CLOSE_GRIP = 0.4;    // close control when turning, stopping or trapping
 const CHARGE_STEPS = 45;                      // holding a button this long gives full power
+const SHOT_TAP = 0.6;                         // the power of a shot at goal that is only tapped
 const LOFT_POWER = 0.45;                      // a pass held beyond this goes through the air
 const BUTTONS = ['pass', 'shoot', 'through'];
 const KICK_BUFFER = 14;                       // a kick released just before the ball arrives still counts
@@ -756,8 +757,11 @@ class Sim {
     const toGoal = angleTo(p, { x: gx, y: MID_Y });
     const atGoal = Math.abs(wrapAngle(a - toGoal)) < 1 || Math.cos(a) * p.dir > 0.3;
     if (atGoal && Math.abs(gx - p.x) < 1000) {
-      const y = Math.abs(o.y) > 0.3 ? MID_Y + Math.sign(o.y) * corner : clamp(p.y, MID_Y - corner, MID_Y + corner);
-      a = angleTo(p, { x: gx, y }) + (random() - 0.5) * (0.04 + 0.08 * power) * (1 - 0.5 * edge(p, 'shot'));
+      power = Math.max(power, SHOT_TAP);
+      // no side chosen with the stick: the side the keeper has left open
+      const keeper = this.players.find(q => q.team !== p.team && q.role === 0);
+      const side = Math.abs(o.y) > 0.3 ? Math.sign(o.y) : keeper.y > MID_Y ? -1 : 1;
+      a = angleTo(p, { x: gx, y: MID_Y + side * corner }) + (random() - 0.5) * (0.04 + 0.08 * power) * (1 - 0.5 * edge(p, 'shot'));
     }
     const v = shotVelocity(a, power);
     return this.setPiece && this.setPiece.kind === 'freekick' ? overWall(v) : v;

@@ -410,7 +410,8 @@ class MatchScene extends Phaser.Scene {
   draw(t) {
     const { players, ball, control } = this.sim, old = this.prev, drift = this.drift;
     const mix = (from, to) => from + (to - from) * t;
-    this.cameras.main.centerOn(this.camX, (project(0) + project(PITCH_W)) / 2);
+    // the near touchline stays where it was before the zoom; the stand fills the room above
+    this.cameras.main.centerOn(this.camX, VIEW_H - VIEW_H / 2 / this.cameras.main.zoom);
 
     const party = this.sim.party(), beat = this.sim.timer - t;
     this.crowd.forEach((row, i) => row.setVisible(party !== null).setY(TEX_TOP - Math.abs(Math.sin(beat * 0.16 + i * 1.3)) * 7));
