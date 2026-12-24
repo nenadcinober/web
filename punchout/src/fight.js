@@ -1,7 +1,7 @@
 'use strict';
 // The fight: Dudek, seen from behind, against one opponent over three three-minute rounds.
 const ROUND_SECS = 180, CLOCK_RATE = 2.6;
-const OPP_X = 512, OPP_Y = 320, OPP_SCALE = 1.25, PL_X = 512, PL_Y = 690, PL_SCALE = 0.72;
+const OPP_X = 512, OPP_Y = 330, OPP_SCALE = Boxers.FRONT_UNIT, PL_X = 512, PL_Y = 690, PL_SCALE = Boxers.BACK_UNIT;
 const rand = (a, b) => a + Math.random() * (b - a);
 
 // The attacking glove goes to (ax, ay), the other one stays up as a guard.
@@ -20,31 +20,28 @@ class FightScene extends Phaser.Scene {
 
     create() {
         const D = this.def;
-        this.bg = this.add.graphics();
-        drawArena(this.bg, 11 + this.idx);
-        this.add.text(512, 102, 'VATROGASNI DOM GRUNTOVEC  ·  PODRAVSKA LIGA', { fontFamily: FONT, fontSize: '20px', color: '#ffe9a0', fontStyle: 'bold' }).setOrigin(0.5);
-        const corner = this.add.graphics();
-        drawBike(corner, 70, 352, 0.8);
-        drawDida(corner, 56, 300, 0.55);
-        this.crowdG = this.add.graphics().setDepth(2);
-        this.refG = this.add.graphics().setDepth(8);
-        this.oppG = this.add.graphics().setDepth(10);
-        this.tellG = this.add.graphics().setDepth(11);
-        this.plG = this.add.graphics().setDepth(20).setAlpha(0.9);
+        setupCamera(this);
+        Ui.build(this);
+        this.hall = Hall.show(this, this.idx);
+        const pic = (key, x, y, d) => this.add.image(x, y, key).setScale(1 / K).setDepth(d);
+        this.crowdG = this.add.graphics().setDepth(1.9);
+        this.ref = pic('hall/ref0', 214, 470, 8).setOrigin(0.5, 1).setVisible(false);
+        this.oppShade = pic('ui/sjena', OPP_X, 0, 9);
+        this.opponent = new Boxers.Puppet(this, D.id);
+        this.opponent.box.setDepth(10);
+        this.tell = pic('ui/iskra', 0, 0, 11).setVisible(false);
+        this.birds = [0, 1, 2].map(() => pic('ui/zvijezda', 0, 0, 12).setVisible(false));
+        this.plShade = pic('ui/sjena', PL_X, 0, 19);
+        this.dudek = new Boxers.Puppet(this, 'dudek', true);
+        this.dudek.box.setDepth(20);
         this.fxG = this.add.graphics().setDepth(30);
-        this.cloudG = this.add.graphics().setDepth(35);
-        this.hudG = this.add.graphics().setDepth(50);
+        this.puffs = Array.from({ length: 26 }, (_, i) => pic('ui/dim' + i % 4, 0, 0, 35).setVisible(false));
+        this.meterG = this.add.graphics().setDepth(52);
 
-        const txt = (x, y, size, color, o = {}) => this.add.text(x, y, '', Object.assign({ fontFamily: FONT, fontSize: size + 'px', color, stroke: '#000000', strokeThickness: 4 }, o)).setDepth(51);
-        this.heartT = txt(52, 14, 26, '#ff7a9a', { fontStyle: 'bold' });
-        this.plNameT = txt(420, 8, 16, '#ffffff').setOrigin(1, 0).setText('DUDEK');
-        this.opNameT = txt(420, 42, 16, '#ffffff').setOrigin(1, 0).setText(D.name.toUpperCase());
-        this.pointsT = txt(1008, 10, 20, '#ffffff').setOrigin(1, 0);
-        this.clockT = txt(1008, 42, 24, '#ffe060', { fontStyle: 'bold' }).setOrigin(1, 0);
-        this.bigT = txt(512, 300, 84, '#ffdd33', { fontStyle: 'bold', strokeThickness: 10 }).setOrigin(0.5).setDepth(55).setAlpha(0);
-        this.subT = txt(512, 560, 26, '#ffffff', { strokeThickness: 6 }).setOrigin(0.5).setDepth(55);
-        this.countT = txt(512, 450, 120, '#ffffff', { fontStyle: 'bold', strokeThickness: 12 }).setOrigin(0.5).setDepth(55);
-        this.popTs = [];
+        this.hud = new Ui.Hud(this, D);
+        this.bigT = txt(this, 512, 300, '', 78, Ui.GOLD).setDepth(55).setAlpha(0);
+        this.subT = txt(this, 512, 560, '', 26).setDepth(55);
+        this.countT = txt(this, 512, 450, '', 120).setDepth(55);
 
         this.round = 1;
         this.points = 0;
@@ -55,12 +52,15 @@ class FightScene extends Phaser.Scene {
         this.opp = { hp: D.hp, state: 'guard', t: 0, guard: 'high', guardT: 1500, combo: 0, downs: 0, totalDowns: 0, nextAttack: 1500, move: null, side: 1, flinch: 0, hurtSide: 1, chainLeft: 0 };
         this.oppPose = pose({});
         this.plPose = pose({});
-        this.sparks = [];
+        this.drops = [];
+        this.fire = 0;
+        this.smoke = 0;
         this.flashes = [];
         this.cloud = 0;
         this.redFlash = 0;
         this.refShown = false;
         this.refArm = false;
+        this.blinkAt = 2000;
         this.buffer = null;
         this.phase = 'intro';
         this.lastMove = null;
@@ -100,9 +100,9 @@ class FightScene extends Phaser.Scene {
         this.input.addPointer(3);
         const btn = (x, y, r, label, down, up) => {
             const g = this.add.graphics().setDepth(70);
-            g.fillStyle(0xffffff, 0.16); g.fillCircle(x, y, r);
-            g.lineStyle(3, 0xffffff, 0.45); g.strokeCircle(x, y, r);
-            this.add.text(x, y, label, { fontFamily: FONT, fontSize: '24px', color: '#ffffff' }).setOrigin(0.5).setDepth(71).setAlpha(0.8);
+            g.fillStyle(0xfff6dc, 0.2); g.fillCircle(x, y, r);
+            g.lineStyle(3, 0xfff6dc, 0.6); g.strokeCircle(x, y, r);
+            txt(this, x, y, label, 22).setDepth(71).setAlpha(0.85);
             const z = this.add.zone(x, y, r * 2, r * 2).setInteractive().setDepth(72);
             z.on('pointerdown', () => { Sound.init(); down(); });
             if (up) { z.on('pointerup', up); z.on('pointerout', up); }
@@ -152,9 +152,7 @@ class FightScene extends Phaser.Scene {
             this.phase = 'paused';
             this.time.paused = true;
             this.tweens.pauseAll();
-            this.pauseT = this.add.text(512, 400, 'PAUZA\n\nP / ESC za nastavak', {
-                fontFamily: FONT, fontSize: '44px', color: '#ffffff', stroke: '#000000', strokeThickness: 8, align: 'center',
-            }).setOrigin(0.5).setDepth(80);
+            this.pauseT = this.add.container(0, 0, [Ui.board(this, 512, 400, 460, 210), txt(this, 512, 370, 'PAUZA', 60, Ui.RED, null), txt(this, 512, 440, 'P / ESC za nastavak', 22, Ui.BROWN, null)]).setDepth(80);
         }
     }
 
@@ -200,24 +198,21 @@ class FightScene extends Phaser.Scene {
 
         const c = this.add.container(0, 0).setDepth(60);
         this.overlay = c;
-        const g = this.add.graphics();
-        g.fillStyle(0x000000, 0.75); g.fillRect(0, 0, W, H);
-        g.fillStyle(0x2a1a10); g.fillRoundedRect(80, 150, 864, 460, 18);
-        g.lineStyle(4, 0xf0d060); g.strokeRoundedRect(80, 150, 864, 460, 18);
-        drawBike(g, 330, 540, 1.3);
-        drawDida(g, 200, 330, 1.25, true);
-        c.add(g);
         const t = (x, y, s, col, str, o = {}) => {
-            const tx = this.add.text(x, y, str, Object.assign({ fontFamily: FONT, fontSize: s + 'px', color: col, stroke: '#000000', strokeThickness: 4 }, o));
+            const tx = txt(this, x, y, str, s, col, null, o);
             c.add(tx);
             return tx;
         };
-        t(512, 168, 34, '#ffdd33', `KRAJ ${this.round}. RUNDE`, { fontStyle: 'bold' }).setOrigin(0.5, 0);
-        t(200, 528, 20, '#ffe9a0', DIDA).setOrigin(0.5, 0);
-        t(360, 240, 24, '#ffffff', '„' + D.tips[Math.min(this.round - 1, D.tips.length - 1)] + '“', { wordWrap: { width: 540 }, lineSpacing: 6 });
+        c.add(this.add.rectangle(512, 384, W, H, 0x1a0a18, 0.62));
+        c.add(Ui.board(this, 512, 384, 900, 500));
+        const im = (key, x, y, s) => c.add(this.add.image(x, y, key).setScale(s / K));
+        im('hall/bike', 224, 520, 0.95); im('hall/dida1', 216, 372, 1.12);
+        t(560, 184, 38, Ui.RED, `KRAJ ${this.round}. RUNDE`);
+        t(216, 598, 20, Ui.BROWN, DIDA);
+        t(372, 226, 22, Ui.INK, '„' + D.tips[Math.min(this.round - 1, D.tips.length - 1)] + '“', { wordWrap: { width: 510 }, lineSpacing: 6, align: 'left' }).setOrigin(0, 0);
         const quip = D.quips[(this.round + this.idx) % D.quips.length];
-        t(360, 470, 20, '#ff9a7a', `${D.name}: „${quip}“`, { wordWrap: { width: 540 } });
-        const go = t(512, 560, 22, '#9fe0ff', 'SPACE, Z, X ili klik — sljedeća runda').setOrigin(0.5, 0);
+        t(372, 442, 19, '#a8201c', `${D.name}: „${quip}“`, { wordWrap: { width: 510 }, align: 'left' }).setOrigin(0, 0);
+        const go = t(600, 580, 20, '#2f62b8', 'SPACE, Z, X ili klik — sljedeća runda');
         this.tweens.add({ targets: go, alpha: 0.3, yoyo: true, repeat: -1, duration: 600 });
         this.cornerReady = false;
         this.time.delayedCall(700, () => { this.cornerReady = true; });
@@ -240,6 +235,7 @@ class FightScene extends Phaser.Scene {
             if (this.opp.state !== 'down') this.opp.state = 'dizzy';
             this.big(how === 'odluka' ? 'POBJEDA NA BODOVE!' : how + '!', '#ffdd33', 2800, how === 'odluka' ? 60 : 110);
             Sound.sfx('win'); Sound.sfx('cheer');
+            this.hall.cheer(9000, 1);
         } else {
             this.opp.state = 'victory';
             this.big(how === 'odluka' ? 'PORAZ NA BODOVE' : how + '!', '#ff5050', 2800, how === 'odluka' ? 60 : 110);
@@ -266,6 +262,7 @@ class FightScene extends Phaser.Scene {
         this.plSet('idle');
         Sound.sfx('down'); Sound.sfx('cheer');
         this.big('DOLJE!', '#ffdd33', 1000);
+        this.hall.cheer(3200, 1);
         this.burstFlashes(14);
         if (O.downs >= 3) { this.time.delayedCall(1600, () => this.finish(true, 'T.K.O.')); return; }
         let upAt = D.getUp[Math.min(O.totalDowns - 1, D.getUp.length - 1)];
@@ -298,10 +295,11 @@ class FightScene extends Phaser.Scene {
         O.state = 'victory';
         O.t = 0;
         Sound.sfx('down'); Sound.sfx('boo');
-        this.big('DUDEK DOLJE!', '#ff5050', 1100, 70);
+        this.big('DUDEK DOLJE!', '#ff5a4a', 1100, 70);
+        this.hall.advise(9000);
         if (P.downs >= 3) { this.time.delayedCall(1600, () => this.finish(false, 'T.K.O.')); return; }
         P.mash = 0;
-        P.mashNeed = 10 + P.totalDowns * 6 + this.idx * 2;
+        P.mashNeed = 10 + P.totalDowns * 6 + this.def.mash;
         this.time.delayedCall(1100, () => { if (this.phase === 'plDown') this.subT.setText('Lupaj Z / X da se digneš!'); });
         this.startCount(10, null, () => this.finish(false, 'K.O.'));
     }
@@ -317,6 +315,7 @@ class FightScene extends Phaser.Scene {
         this.opp.nextAttack = 1200;
         this.phase = 'fight';
         Sound.sfx('cheer');
+        this.hall.cheer(1800, 0.8);
         this.big('BORBA!', '#ffdd33', 700);
     }
 
@@ -427,14 +426,16 @@ class FightScene extends Phaser.Scene {
         if (this.phase !== 'fight') return;
         const st = O.state, s = hand === 'L' ? -1 : 1;
         if (st === 'strike' || st === 'down' || st === 'getup' || st === 'victory') return;
-        let lands, star = false, mult = 1, boing = false;
+        let lands, star = false, mult = 1, boing = false, clang = false;
         if (isStar) lands = true;
         else switch (st) {
             case 'guard':
             case 'recover':
                 lands = !((O.guard === 'high' && high) || (O.guard === 'low' && !high));
                 break;
-            case 'hurt': lands = O.combo < D.comboLimit; break;
+            case 'hurt':
+                lands = O.combo < D.comboLimit;
+                break;
             case 'windup':
                 lands = !!(O.move.interrupt && high && O.t >= O.move.windup - O.move.tell);
                 if (lands) { star = true; mult = 1.5; }
@@ -452,9 +453,11 @@ class FightScene extends Phaser.Scene {
         if (lands && !isStar && !high && D.bodyMult < 0.5 && st !== 'dizzy') { lands = false; boing = true; }
 
         const op = this.oppPose, hx = OPP_X + op.x + s * 26, hy = OPP_Y + op.y + (high ? -112 + op.hy : 30) * OPP_SCALE;
+        if (!isStar && D.helmet && high && ['guard', 'recover', 'hurt'].includes(st)) { lands = false; clang = true; }
         if (!lands) {
             Sound.sfx('block');
-            this.spark(hx, hy - (high ? 10 : 0), 0xc8d8ff, false);
+            this.spark(hx, hy - (high ? 10 : 0), 'blok');
+            if (clang) this.pop('KLANG!', '#ffe27a', hx, hy - 60);
             if (boing) this.pop('BOING!', '#ffd0a0', hx, hy - 40);
             P.hearts = Math.max(0, P.hearts - 1);
             if (P.hearts === 0) this.setTired();
@@ -475,8 +478,10 @@ class FightScene extends Phaser.Scene {
         if (st === 'open') O.openHits++;
         if (star) this.gainStar();
         Sound.sfx(isStar ? 'bighit' : 'hit');
-        this.spark(hx, hy, isStar ? 0xffe040 : 0xffffff, isStar);
-        if (isStar) { this.cameras.main.shake(220, 0.012); this.burstFlashes(8); }
+        this.spark(hx, hy, isStar ? 'bum' : 'tres');
+        this.sweat(hx, hy, s, isStar ? 14 : 6);
+        this.hall.cheer(isStar ? 1800 : 500, isStar ? 0.9 : 0.25);
+        if (isStar) { this.shake(220, 0.012); this.burstFlashes(8); }
         else if (Math.random() < 0.2) this.burstFlashes(2);
         O.hurtSide = s;
         O.hurtHigh = high;
@@ -530,6 +535,7 @@ class FightScene extends Phaser.Scene {
         }
         O.state = 'windup';
         O.chainLeft = M.chain || 0;
+        if (M.kind === 'vanish') { this.smoke = 900; Sound.sfx('cloud'); }
     }
 
     chainNext() {
@@ -572,7 +578,7 @@ class FightScene extends Phaser.Scene {
                 }
                 if (O.t >= M.windup) {
                     if (M.kind === 'feint') { this.oppToGuard(); O.nextAttack = 260; this.say('Hehe!'); }
-                    else { O.state = 'strike'; O.t = 0; O.resolved = false; }
+                    else { O.state = 'strike'; O.t = 0; O.resolved = false; if (M.kind === 'gas') { this.fire = 520; Sound.sfx('cloud'); } }
                 }
                 break;
             case 'strike':
@@ -614,8 +620,8 @@ class FightScene extends Phaser.Scene {
         } else if (blocking && M.block !== false) {
             Sound.sfx('block');
             this.untire();
-            this.spark(PL_X, 520, 0xc8d8ff, false);
-            this.cameras.main.shake(80, 0.004);
+            this.spark(PL_X, 520, 'blok');
+            this.shake(80, 0.004);
             if (O.chainLeft > 0) this.chainNext();
             else if (M.openOnBlock) this.openUp(M);
             else { O.state = 'recover'; O.t = 0; }
@@ -630,8 +636,8 @@ class FightScene extends Phaser.Scene {
             this.buffer = null;
             this.redFlash = 1;
             Sound.sfx('ouch');
-            this.spark(PL_X + P.hurtSide * -20, 530, 0xff6040, true);
-            this.cameras.main.shake(180, M.dmg > 15 ? 0.014 : 0.008);
+            this.spark(PL_X + P.hurtSide * -20, 530, 'bum');
+            this.shake(180, M.dmg > 15 ? 0.014 : 0.008);
             if (P.hearts === 0) this.setTired();
             if (P.hp <= 0) { P.hp = 0; this.plKnockdown(); return; }
             if (Math.random() < 0.15) this.say(this.def.quips[Math.floor(Math.random() * this.def.quips.length)]);
@@ -651,30 +657,33 @@ class FightScene extends Phaser.Scene {
     }
 
     pop(text, color, x, y) {
-        const t = this.add.text(x, y, text, { fontFamily: FONT, fontSize: '30px', color, stroke: '#000000', strokeThickness: 6, fontStyle: 'bold' }).setOrigin(0.5).setDepth(56);
+        const t = txt(this, x, y, text, 30, color).setDepth(56);
         this.tweens.add({ targets: t, y: y - 50, alpha: 0, delay: 500, duration: 700, onComplete: () => t.destroy() });
     }
 
     say(text) {
         if (!text) return;
         if (this.bubble) this.bubble.destroy();
-        const c = this.add.container(OPP_X + 150, 150).setDepth(45);
-        const t = this.add.text(0, 0, text, { fontFamily: FONT, fontSize: '20px', color: '#1a0e0a', wordWrap: { width: 260 }, align: 'center' }).setOrigin(0.5);
-        const w = t.width + 30, h = t.height + 20, g = this.add.graphics();
-        g.fillStyle(0xffffff); g.lineStyle(3, OL);
-        g.fillRoundedRect(-w / 2, -h / 2, w, h, 12); g.strokeRoundedRect(-w / 2, -h / 2, w, h, 12);
-        g.fillTriangle(-w / 2 + 16, h / 2 - 2, -w / 2 + 40, h / 2 - 2, -w / 2 - 6, h / 2 + 22);
-        c.add([g, t]);
+        const c = Ui.bubble(this, OPP_X + 168, 160, text).setDepth(45);
         this.bubble = c;
         this.time.delayedCall(1700, () => { if (this.bubble === c) { c.destroy(); this.bubble = null; } });
     }
 
-    spark(x, y, col, big) {
-        this.sparks.push({ x, y, col, big, t: 0, life: big ? 380 : 240 });
+    // shaking is measured in screen widths before the camera's zoom
+    shake(ms, much) { this.cameras.main.shake(ms, much / K); }
+
+    spark(x, y, kind) {
+        const big = kind === 'bum', o = this.add.image(x, y, 'ui/' + kind).setDepth(31).setScale(0.3 / K).setAngle(rand(-25, 25));
+        this.tweens.add({ targets: o, scale: (big ? 1.25 : 0.85) / K, duration: big ? 170 : 110, ease: 'Back.Out' });
+        this.tweens.add({ targets: o, alpha: 0, delay: big ? 210 : 120, duration: 170, onComplete: () => o.destroy() });
+    }
+
+    sweat(x, y, dir, n) {
+        for (let i = 0; i < n; i++) this.drops.push({ x, y, vx: -dir * rand(-0.1, 0.42), vy: rand(-0.5, -0.1), r: rand(3, 6), t: 0 });
     }
 
     burstFlashes(n) {
-        for (let i = 0; i < n; i++) this.flashes.push({ x: rand(10, W - 10), y: rand(140, 290), t: -rand(0, 500), life: 160 });
+        for (let i = 0; i < n; i++) this.flashes.push({ x: rand(10, W - 10), y: rand(170, 290), t: -rand(0, 500), life: 160 });
     }
 
     clockStr() {
@@ -705,7 +714,7 @@ class FightScene extends Phaser.Scene {
                 else if (M.flash) { p.flash = 0.45 * O.t / M.windup; p.flashColor = M.flash; }
                 return p;
             }
-            case 'strike': return pose(Object.assign(this.strikePose(M, s), { face: 'angry' }));
+            case 'strike': return pose(Object.assign({ face: 'angry' }, this.strikePose(M, s)));
             case 'open': return pose(Object.assign(this.openPose(M, s), { face: 'surprised' }));
             case 'taunt': {
                 const w = Math.sin(T * 0.012) * 24;
@@ -727,12 +736,17 @@ class FightScene extends Phaser.Scene {
     }
 
     windupPose(M, s) {
+        const O = this.opp;
         switch (M.kind) {
             case 'jab': return atk(s, s * 60, -60, 0.9, { x: s * 6 });
             case 'upper': return atk(s, s * 95, 75, 0.9, { y: 38, rot: s * 0.08, hy: 10 });
             case 'bump': return { lx: -150, ly: -60, rx: 150, ry: -60, y: -14, s: 0.96 };
             case 'slam': return { lx: -55, ly: -240, rx: 55, ry: -240, y: -10, hy: 6 };
             case 'cloud': return atk(s, s * 150, -130, 0.9, { x: s * 10 });
+            case 'drill': return { lx: -46, ly: -10, rx: 46, ry: -10, y: 20, hy: 10, ls: 1.1, rs: 1.1, x: O.told ? Math.sin(this.T * 0.09) * 6 : 0 };
+            case 'gas': return { lx: -112, ly: -6, rx: 112, ry: -6, y: -12, hy: -16, s: 1 + 0.06 * Math.min(1, O.t / M.windup) };
+            // gone in the smoke, then back on the side he'll hit from
+            case 'vanish': return atk(s, s * 165, -80, 0.9, { x: O.told ? s * 95 : 0, fade: O.told ? 0.25 : 0.93, rot: s * 0.05 });
             default: return atk(s, s * 170, -70, 0.85, { x: s * 20, rot: s * 0.06, hx: s * 10 });
         }
     }
@@ -744,6 +758,8 @@ class FightScene extends Phaser.Scene {
             case 'bump': return { lx: -200, ly: -40, rx: 200, ry: -40, y: 70, s: 1.28 };
             case 'slam': return { lx: -36, ly: 175, rx: 36, ry: 175, ls: 1.8, rs: 1.8, y: 22 };
             case 'cloud': return atk(s, s * 20, 100, 1.4, {});
+            case 'drill': return atk(s, s * 14, 170, 1.7, { y: 26, hy: 12, x: -s * 6 });
+            case 'gas': return { lx: -120, ly: 30, rx: 120, ry: 30, y: 26, hy: 20, s: 1.05, face: 'crow' };
             default: return atk(s, s * 5, 175, 1.9, { x: -s * 22, rot: -s * 0.07, hx: -s * 8 });
         }
     }
@@ -753,7 +769,9 @@ class FightScene extends Phaser.Scene {
             case 'jab': return atk(s, -s * 20, 60, 1.3, { x: -s * 10 });
             case 'upper': return atk(s, s * 10, -170, 1.0, { y: -16, hy: -10 });
             case 'bump': return { y: 40, s: 1.12, lx: -170, ly: 20, rx: 170, ry: 20 };
+            case 'drill':
             case 'slam': return { lx: -60, ly: 95, rx: 60, ry: 95, y: 30, hy: 12 };
+            case 'gas': return { lx: -95, ly: 40, rx: 95, ry: 40, y: 18, hy: 8 };
             default: return atk(s, -s * 90, 60, 1.2, { x: -s * 50, rot: -s * 0.12, hx: -s * 10 });
         }
     }
@@ -761,9 +779,9 @@ class FightScene extends Phaser.Scene {
     plTarget() {
         const P = this.pl, T = this.T, bob = Math.sin(T * 0.006) * 3;
         const tint = P.tired ? 0.45 + 0.15 * Math.sin(T * 0.01) : 0;
-        const idle = { lx: -78, ly: -246 + bob, rx: 78, ry: -246 - bob, ls: 1.3, rs: 1.3, y: bob, tint };
+        const idle = { lx: -92, ly: -236 + bob, rx: 92, ry: -236 - bob, ls: 1.2, rs: 1.2, y: bob, tint };
         switch (P.state) {
-            case 'block': return pose({ lx: -30, ly: -232, rx: 30, ry: -236, ls: 1.35, rs: 1.35, y: 24, tint });
+            case 'block': return pose({ lx: -58, ly: -268, rx: 58, ry: -272, ls: 1.35, rs: 1.35, y: 34, hy: 26, tint });
             case 'dodge': {
                 const k = P.t < 430 ? 1 : Math.max(0, 1 - (P.t - 430) / 130);
                 return pose(Object.assign({}, idle, { x: P.dir * 170 * k, rot: P.dir * 0.32 * k, y: 18 * k }));
@@ -782,7 +800,7 @@ class FightScene extends Phaser.Scene {
             case 'hurt': return pose({ x: P.hurtSide * 40 + Math.sin(P.t * 0.08) * 8, rot: P.hurtSide * 0.15, y: 26, lx: -100, ly: -170, rx: 100, ry: -170, tint });
             case 'down': {
                 const m = P.mashPose ? 10 : 0;
-                return pose({ y: 190 - m, rot: 0.25, lx: -130, ly: -150 - m * 3, rx: 130, ry: -150 + m * 3, tint: 0.3 });
+                return pose({ y: 130 - m, rot: 0.25, lx: -130, ly: -150 - m * 3, rx: 130, ry: -150 + m * 3, tint: 0.3 });
             }
             case 'victory': {
                 const j = Math.abs(Math.sin(T * 0.008)) * 22;
@@ -813,23 +831,27 @@ class FightScene extends Phaser.Scene {
         const fast = O.state === 'strike' || O.flinch > 0 || O.state === 'hurt';
         lerpPose(this.oppPose, this.oppTarget(), 1 - Math.pow(fast ? 0.35 : 0.78, dt / 16.7));
         const op = this.oppPose;
-        this.oppG.setPosition(OPP_X + op.x, OPP_Y + op.y).setScale(op.s * OPP_SCALE).setRotation(op.rot);
-        drawFighter(this.oppG, D.look, op);
+        this.hall.update(dt);
+        // he blinks now and then while he waits
+        if (T > this.blinkAt + 130) this.blinkAt = T + rand(1600, 4200);
+        const waiting = O.state === 'guard' || O.state === 'recover', breath = Math.sin(T * 0.0045) * 0.014;
+        this.opponent.show(OPP_X, OPP_Y, OPP_SCALE, op, { breath, bruised: O.hp < D.hp * 0.45 || O.totalDowns > 0, face: waiting && op.face === 'normal' && T > this.blinkAt ? 'blink' : null });
+        this.oppShade.setPosition(OPP_X + op.x * (O.state === 'down' ? 1 : 0.6) + op.rot * 60, OPP_Y + 384).setScale((LOOKS[D.id].width + 90 + Math.abs(op.rot) * 130) / 200 / K, 1 / K).setAlpha(1 - op.fade * 0.8);
 
         lerpPose(this.plPose, this.plTarget(), 1 - Math.pow(0.55, dt / 16.7));
         const pp = this.plPose;
-        this.plG.setPosition(PL_X + pp.x, PL_Y + pp.y).setScale(PL_SCALE).setRotation(pp.rot);
-        drawBack(this.plG, DUDEK, pp);
+        this.dudek.show(PL_X, PL_Y, PL_SCALE, pp, { breath: Math.sin(T * 0.006) * 0.01 });
+        this.plShade.setPosition(PL_X + pp.x * 0.5, 806).setScale(1.2 / K);
 
         // The tell: a glint in the eye before the punch
-        const tg = this.tellG;
-        tg.clear();
-        if (O.state === 'windup' && O.told) {
-            const sc = op.s * OPP_SCALE, ex = OPP_X + op.x + (op.hx + 16) * sc, ey = OPP_Y + op.y + (-122 + op.hy) * sc;
-            const r = 14 + Math.sin(T * 0.05) * 5;
-            tg.fillStyle(0xffffff, 0.95);
-            tg.fillPoints([{ x: ex, y: ey - r }, { x: ex + 4, y: ey - 4 }, { x: ex + r, y: ey }, { x: ex + 4, y: ey + 4 }, { x: ex, y: ey + r }, { x: ex - 4, y: ey + 4 }, { x: ex - r, y: ey }, { x: ex - 4, y: ey - 4 }], true);
-        }
+        const sc = op.s * OPP_SCALE, at = (dx, dy) => { const a = op.hx + dx, b = op.hy + dy, c = Math.cos(op.rot), n = Math.sin(op.rot); return [OPP_X + op.x + (a * c - b * n) * sc, OPP_Y + op.y + (a * n + b * c) * sc]; };
+        this.tell.setVisible(O.state === 'windup' && O.told).setPosition(...at(16, -120)).setScale((0.9 + Math.sin(T * 0.05) * 0.3) / K).setAngle(T * 0.2);
+        // Stars going round the head of a man who has had enough
+        const dazed = O.state === 'dizzy' || O.state === 'down';
+        this.birds.forEach((o, i) => {
+            const a = T * 0.005 + i * 2.094, [hx, hy] = at(0, O.state === 'down' ? -120 : -166);
+            o.setVisible(dazed).setPosition(hx + Math.cos(a) * 74, hy + Math.sin(a) * 20).setDepth(Math.sin(a) > 0 ? 12 : 9.5).setScale((0.8 + Math.sin(a) * 0.18) / K).setAngle(T * 0.15 + i * 40);
+        });
 
         // Crowd camera flashes
         const cg = this.crowdG;
@@ -838,16 +860,25 @@ class FightScene extends Phaser.Scene {
         this.flashes = this.flashes.filter(f => (f.t += dt) < f.life);
         for (const f of this.flashes) if (f.t > 0) { cg.fillStyle(0xffffff, 1 - f.t / f.life); cg.fillCircle(f.x, f.y, 6 + f.t / 20); }
 
-        // Hit sparks and the red flash of taking a punch
+        // Sweat, fire out of Đuka's mouth, and the red flash of taking a punch
         const g = this.fxG;
         g.clear();
-        this.sparks = this.sparks.filter(sp => (sp.t += dt) < sp.life);
-        for (const sp of this.sparks) {
-            const k = sp.t / sp.life, r = (sp.big ? 70 : 40) * (0.4 + k);
-            g.lineStyle(sp.big ? 6 : 4, sp.col, 1 - k);
-            for (let i = 0; i < 10; i++) {
-                const a = i / 10 * Math.PI * 2 + sp.x;
-                g.lineBetween(sp.x + Math.cos(a) * r * 0.45, sp.y + Math.sin(a) * r * 0.45, sp.x + Math.cos(a) * r, sp.y + Math.sin(a) * r);
+        this.drops = this.drops.filter(d => (d.t += dt) < 620);
+        for (const d of this.drops) {
+            d.x += d.vx * dt; d.y += d.vy * dt; d.vy += 0.0016 * dt;
+            g.fillStyle(0x2a1a14, 1 - d.t / 620); g.fillCircle(d.x, d.y, d.r + 1.6);
+            g.fillStyle(0xa8e4ff, 1 - d.t / 620); g.fillCircle(d.x, d.y, d.r);
+        }
+        if (this.fire > 0) {
+            this.fire -= dt;
+            const [fx, fy] = at(0, -80), k = Math.min(1, this.fire / 200);
+            for (const [col, w, len] of [[0x2a1a14, 1.12, 1.02], [0xe8421a, 1, 1], [0xff9a22, 0.72, 0.86], [0xffe860, 0.42, 0.66]]) {
+                const pts = [{ x: fx - 8 * w, y: fy }], n = 7;
+                for (let i = 1; i <= n; i++) pts.push({ x: fx - (14 + i * 13) * w * k + Math.sin(T * 0.03 + i * 2.1) * 9, y: fy + i * 38 * len });
+                pts.push({ x: fx, y: fy + (n + 1) * 40 * len + Math.sin(T * 0.05) * 12 });
+                for (let i = n; i >= 1; i--) pts.push({ x: fx + (14 + i * 13) * w * k + Math.sin(T * 0.034 + i * 1.7) * 9, y: fy + i * 38 * len });
+                pts.push({ x: fx + 8 * w, y: fy });
+                g.fillStyle(col, 0.94 * k); g.fillPoints(pts, true);
             }
         }
         if (this.redFlash > 0) {
@@ -855,60 +886,34 @@ class FightScene extends Phaser.Scene {
             this.redFlash = Math.max(0, this.redFlash - dt / 250);
         }
 
-        // Lojz's cloud of seasoning hides his tells
-        const cl = this.cloudG;
-        cl.clear();
-        if (this.cloud > 0) {
-            const a = Math.min(1, this.cloud / 600) * 0.92;
-            for (let i = 0; i < 26; i++) {
-                const x = 512 + Math.sin(i * 2.3 + T * 0.0009) * 260 + Math.cos(i * 1.7) * 60;
-                const y = 250 + Math.cos(i * 1.9 + T * 0.0011) * 110;
-                cl.fillStyle([0xc8781e, 0xe0a040, 0x8a5a20, 0xd8b060][i % 4], a * 0.85);
-                cl.fillCircle(x, y, 60 + (i % 5) * 14);
-            }
-        }
+        // Lojz's cloud of seasoning hides his tells; the black smoke is only for show
+        if (this.smoke > 0) this.smoke -= dt;
+        const cloud = this.cloud > 0, puff = cloud ? Math.min(1, this.cloud / 600) * 0.92 : this.smoke > 0 ? Math.min(1, this.smoke / 500) * 0.8 : 0;
+        this.puffs.forEach((o, i) => {
+            o.setVisible(puff > 0);
+            if (puff <= 0) return;
+            const wide = cloud ? 1 : 0.55;
+            o.setPosition(512 + (Math.sin(i * 2.3 + T * 0.0009) * 260 + Math.cos(i * 1.7) * 60) * wide, 250 + Math.cos(i * 1.9 + T * 0.0011) * 110 * (cloud ? 1 : 1.5)).setScale((60 + (i % 5) * 14) / 60 / K).setAlpha(puff).setAngle(i * 47 + T * 0.01);
+            if (cloud) o.clearTint(); else o.setTint(0x5a3a78);
+        });
 
         // Referee
-        const rg = this.refG;
-        rg.clear();
-        if (this.refShown) drawRef(rg, 230, 400, this.refArm);
+        this.ref.setVisible(this.refShown).setTexture('hall/ref' + (this.refArm ? 1 : 0));
 
         this.drawHud();
     }
 
     drawHud() {
-        const g = this.hudG, P = this.pl, O = this.opp, D = this.def, T = this.T;
-        g.clear();
-        g.fillStyle(0x000000, 0.85); g.fillRect(0, 0, W, 78);
-        g.lineStyle(2, 0xf0d060); g.lineBetween(0, 78, W, 78);
-        // Hearts
-        const hc = P.tired ? (Math.floor(T / 200) % 2 ? 0xff5fa0 : 0xffb0d0) : 0xff3a5a;
-        g.fillStyle(hc);
-        g.fillCircle(24, 26, 9); g.fillCircle(38, 26, 9); g.fillTriangle(15.5, 29, 46.5, 29, 31, 46);
-        this.heartT.setText(String(P.hearts));
-        // Stars
-        for (let i = 0; i < 3; i++) {
-            const x = 30 + i * 36, y = 60, on = i < P.stars;
-            const pts = [];
-            for (let k = 0; k < 10; k++) { const a = -Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 6 : 14; pts.push({ x: x + Math.cos(a) * r, y: y + Math.sin(a) * r }); }
-            g.fillStyle(on ? 0xffe040 : 0x3a3a3a); g.fillPoints(pts, true);
-        }
-        // Health bars
-        const bar = (y, frac, col) => {
-            g.fillStyle(0x3a1010); g.fillRect(432, y, 320, 18);
-            g.fillStyle(col); g.fillRect(432, y, 320 * Math.max(0, frac), 18);
-            g.lineStyle(2, 0xffffff); g.strokeRect(432, y, 320, 18);
-        };
-        bar(10, P.hp / 100, P.hp < 30 ? 0xff5040 : 0x40d060);
-        bar(44, O.hp / D.hp, 0xf0c020);
-        this.pointsT.setText('BODOVI ' + String(this.points).padStart(6, '0'));
-        this.clockT.setText(`R${this.round}  ${this.clockStr()}`);
-
+        const P = this.pl, O = this.opp, D = this.def;
+        this.hud.set({ hp: P.hp / 100, opp: O.hp / D.hp, hearts: P.hearts, stars: P.stars, tired: P.tired && Math.floor(this.T / 200) % 2, points: this.points, round: this.round, clock: this.clockStr() });
         // Get-up meter while Dudek is down
+        const g = this.meterG;
+        g.clear();
         if (this.phase === 'plDown' && P.mashNeed) {
-            g.fillStyle(0x000000, 0.7); g.fillRect(312, 600, 400, 30);
-            g.fillStyle(0x40d060); g.fillRect(316, 604, 392 * Math.min(1, P.mash / P.mashNeed), 22);
-            g.lineStyle(2, 0xffffff); g.strokeRect(312, 600, 400, 30);
+            g.fillStyle(0x2a1a14); g.fillRoundedRect(308, 596, 408, 38, 12);
+            g.fillStyle(0x5a2a2a); g.fillRoundedRect(313, 601, 398, 28, 8);
+            const w = 398 * Math.min(1, P.mash / P.mashNeed);
+            if (w > 16) { g.fillStyle(0x4ab848); g.fillRoundedRect(313, 601, w, 28, 8); g.fillStyle(0xffffff, 0.4); g.fillRoundedRect(318, 605, w - 10, 6, 3); }
         }
     }
 }

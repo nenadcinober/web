@@ -2,145 +2,123 @@
 // Title, opponent ladder, pre-fight card and the result screens around the fight.
 const SAVE_KEY = 'punchout.save.v1';
 
+// The league opens one fighter at a time: everybody up to the first one Dudek hasn't beaten yet.
 function loadSave() {
-    try { return Object.assign({ unlocked: 0, beaten: [] }, JSON.parse(localStorage.getItem(SAVE_KEY)) || {}); } catch (e) { return { unlocked: 0, beaten: [] }; }
+    let beaten = [];
+    try { beaten = (JSON.parse(localStorage.getItem(SAVE_KEY)) || {}).beaten || []; } catch (e) {}
+    const next = OPPONENTS.findIndex(D => !beaten.includes(D.id));
+    return { beaten, unlocked: next < 0 ? OPPONENTS.length - 1 : next };
 }
 function writeSave(s) { try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch (e) {} }
 
-function button(scene, x, y, label, fn, size = 34) {
-    const t = scene.add.text(x, y, label, {
-        fontFamily: FONT, fontSize: size + 'px', color: '#ffdd33', stroke: '#000000', strokeThickness: 6, fontStyle: 'bold',
-    }).setOrigin(0.5).setDepth(20).setInteractive({ useHandCursor: true });
-    t.on('pointerover', () => t.setColor('#ffffff'));
-    t.on('pointerout', () => t.setColor('#ffdd33'));
-    t.on('pointerdown', () => { Sound.init(); Sound.sfx('select'); fn(); });
-    return t;
-}
-
-function backdrop(scene, dim = 0.55) {
-    const g = scene.add.graphics();
-    drawArena(g, 5);
-    g.fillStyle(0x000000, dim); g.fillRect(0, 0, W, H);
-    return g;
-}
-
-// A fighter's portrait inside a masked frame, so the legs don't spill out.
-function portrait(scene, look, x, y, s, frame, p = {}) {
-    const g = scene.add.graphics().setPosition(x, y).setScale(s).setDepth(5);
-    drawFighter(g, look, pose(Object.assign({ lx: -70, ly: -10, rx: 70, ry: -10 }, p)));
-    if (frame) {
-        const m = scene.make.graphics({ add: false });
-        m.fillStyle(0xffffff); m.fillRect(frame.x, frame.y, frame.w, frame.h);
-        g.setMask(m.createGeometryMask());
+// What the scenes around the fight share: the hall behind them and boxers who don't stand still.
+class HallScene extends Phaser.Scene {
+    setup(idx, dim) {
+        setupCamera(this);
+        Ui.build(this);
+        this.hall = Hall.show(this, idx);
+        if (dim) this.add.rectangle(W / 2, H / 2, W, H, 0x1a0a18, dim).setDepth(7);
+        this.boxers = [];
+        this.T = 0;
     }
-    return g;
+    // move(t) may change the pose as time goes by
+    boxer(who, x, y, scale, p, move) {
+        this.add.image(x, y + 307 * scale, 'ui/sjena').setScale(1.35 * scale / K).setDepth(9).setVisible(!p.rot);
+        const b = { puppet: new Boxers.Puppet(this, who), x, y, scale, p: pose(p), move, ph: this.boxers.length * 1.7 };
+        b.puppet.box.setDepth(10);
+        this.boxers.push(b);
+        return b;
+    }
+    update(time, delta) {
+        const dt = Math.min(delta, 50);
+        this.T += dt;
+        this.hall.update(dt);
+        for (const b of this.boxers) {
+            const t = this.T + b.ph * 1000, p = Object.assign({}, b.p, b.move ? b.move(t) : null);
+            b.puppet.show(b.x, b.y, b.scale, p, { breath: Math.sin(t * 0.004) * 0.014, face: p.face === 'normal' && t % 3100 < 130 ? 'blink' : null });
+        }
+    }
 }
+// moves for the boxers outside the fight: keeping the gloves going, and celebrating
+const sway = (lx, ly, rx, ry) => t => ({ lx, ly: ly + Math.sin(t * 0.005) * 7, rx, ry: ry - Math.sin(t * 0.005) * 7, y: Math.sin(t * 0.0025) * 4 });
+const cheering = t => { const b = Math.abs(Math.sin(t * 0.007)) * 18; return { lx: -112, ly: -205 - b, rx: 112, ry: -205 - b, y: -b * 0.7 }; };
 
-class TitleScene extends Phaser.Scene {
+class TitleScene extends HallScene {
     constructor() { super('Title'); }
     create() {
-        backdrop(this, 0.45);
-        portrait(this, DUDEK, 250, 470, 1.15, null, { lx: -40, ly: -170, rx: 70, ry: -110, face: 'grin' });
-        const champ = OPPONENTS[OPPONENTS.length - 1];
-        portrait(this, champ.look, 790, 470, 1.15, null, { lx: -110, ly: -60, rx: 40, ry: -160, face: 'angry', flash: 0.82, flashColor: 0x120a06 });
-        this.add.text(W / 2, 92, 'GRUNTOVEČKI', {
-            fontFamily: FONT, fontSize: '56px', color: '#ffffff', stroke: '#8a0a0a', strokeThickness: 10, fontStyle: 'bold',
-        }).setOrigin(0.5).setDepth(20);
-        this.add.text(W / 2, 162, 'PUNCH-OUT!!', {
-            fontFamily: FONT, fontSize: '92px', color: '#ffcc22', stroke: '#8a0a0a', strokeThickness: 14, fontStyle: 'bold',
-        }).setOrigin(0.5).setDepth(20);
-        this.add.text(W / 2, 228, 'Dudek iz Gruntovca kreće po pojas prvaka Podravine', {
-            fontFamily: FONT, fontSize: '22px', color: '#f0e0c0', stroke: '#000000', strokeThickness: 5,
-        }).setOrigin(0.5).setDepth(20);
-        const go = button(this, W / 2, 330, 'U RING!', () => this.scene.start('Select'), 48);
-        this.tweens.add({ targets: go, scale: 1.08, yoyo: true, repeat: -1, duration: 500 });
-        const band = this.add.graphics().setDepth(19);
-        band.fillStyle(0x000000, 0.7); band.fillRect(0, 600, W, 82);
-        this.add.text(W / 2, 640, [
-            '← → izmicanje   ·   ↓ gard   ·   Z / X lijevi / desni u trbuh   ·   ↑ + Z / X u glavu',
-            'ENTER ili SPACE zvjezdani aperkat   ·   P pauza   ·   M glazba',
-        ].join('\n'), {
-            fontFamily: FONT, fontSize: '19px', color: '#e0d0b0', stroke: '#000000', strokeThickness: 4, align: 'center', lineSpacing: 8,
-        }).setOrigin(0.5).setDepth(20);
-        this.add.text(W - 10, H - 8, 'parodija u čast Punch-Outa', { fontFamily: FONT, fontSize: '13px', color: '#8a7a6a' }).setOrigin(1, 1).setDepth(20);
+        this.setup(4, 0.12);
+        const save = loadSave(), rival = OPPONENTS[save.unlocked].id;
+        this.boxer('dudek', 176, 470, 1.02, { face: 'grin' }, sway(-46, -96, 64, -70));
+        this.boxer(rival, W - 176, 470, 1.02, { face: 'angry' }, sway(-64, -70, 46, -96));
+        Ui.pic(this, 'vrpca', W / 2, 52).setScale(0.94 / K).setDepth(21);
+        txt(this, W / 2, 46, 'GRUNTOVEČKI', 36).setDepth(23);
+        Ui.title(this, 160, 0.96);
         const start = () => { Sound.init(); this.scene.start('Select'); };
+        const go = Ui.button(this, W / 2, 312, 250, 'U RING!', start, 42);
+        this.tweens.add({ targets: go, angle: 1.6, yoyo: true, repeat: -1, duration: 520, ease: 'Sine.inOut' });
+        Ui.board(this, W / 2, 546, 440, 330);
+        txt(this, W / 2, 440, 'Dudek kreće po pojas\nprvaka Podravine!', 21, Ui.RED, null).setDepth(22);
+        [['← →', 'izmicanje'], ['↓', 'gard'], ['Z / X', 'udarac v trbuh'], ['↑ + Z / X', 'udarac v glavu'], ['ENTER / SPACE', 'zvjezdani aperkat'], ['P · M', 'pauza · glazba']].forEach(([k, what], i) => {
+            txt(this, W / 2 - 14, 494 + i * 30, k, 17, '#2f62b8', null).setOrigin(1, 0.5); txt(this, W / 2 + 6, 494 + i * 30, what, 17, Ui.BROWN, null).setOrigin(0, 0.5);
+        });
+        txt(this, W / 2, H - 22, 'parodija u čast Punch-Outa', 13, '#fff6dc').setAlpha(0.8);
         this.input.keyboard.once('keydown-ENTER', start);
         this.input.keyboard.once('keydown-SPACE', start);
         this.input.keyboard.on('keydown-M', () => { Sound.init(); Sound.toggleMusic(); });
     }
 }
 
-class SelectScene extends Phaser.Scene {
+class SelectScene extends HallScene {
     constructor() { super('Select'); }
     create() {
-        backdrop(this, 0.7);
         const save = loadSave();
-        this.add.text(W / 2, 56, 'PODRAVSKA LIGA', {
-            fontFamily: FONT, fontSize: '54px', color: '#ffcc22', stroke: '#8a0a0a', strokeThickness: 10, fontStyle: 'bold',
-        }).setOrigin(0.5);
-        this.add.text(W / 2, 108, 'Pobijedi sve redom i pojas prvaka ide v Gruntovec', {
-            fontFamily: FONT, fontSize: '20px', color: '#f0e0c0', stroke: '#000000', strokeThickness: 4,
-        }).setOrigin(0.5);
+        this.setup(save.unlocked, 0.5);
+        Ui.pic(this, 'vrpca', W / 2, 62).setScale(1.12 / K);
+        txt(this, W / 2, 55, 'PODRAVSKA LIGA', 38).setDepth(22);
+        const all = save.beaten.length >= OPPONENTS.length;
+        txt(this, W / 2, 126, all ? '★ Dudek je prvak Podravine! Možeš se boriti s kim god hoćeš.' : 'Pobijedi sve redom i pojas prvaka ide v Gruntovec', 20, all ? Ui.GOLD : Ui.CREAM);
         OPPONENTS.forEach((D, i) => {
-            const cx = 140 + i * 248, cy = 150, cw = 220, ch = 400;
-            const open = i <= save.unlocked, beaten = save.beaten.includes(D.id);
-            const g = this.add.graphics();
-            g.fillStyle(open ? 0x3a2414 : 0x1a1410); g.fillRoundedRect(cx - cw / 2, cy, cw, ch, 14);
-            g.lineStyle(4, beaten ? 0x40d060 : open ? 0xf0d060 : 0x4a4a4a); g.strokeRoundedRect(cx - cw / 2, cy, cw, ch, 14);
-            portrait(this, D.look, cx, cy + 230, 0.85, { x: cx - cw / 2 + 4, y: cy + 4, w: cw - 8, h: 250 },
-                open ? { face: 'angry' } : { flash: 0.92, flashColor: 0x0a0806 });
-            const t = (y, str, size, col) => this.add.text(cx, cy + y, str, {
-                fontFamily: FONT, fontSize: size + 'px', color: col, stroke: '#000000', strokeThickness: 4, align: 'center', wordWrap: { width: cw - 16 },
-            }).setOrigin(0.5, 0).setDepth(10);
-            t(262, open ? D.name : '???', 24, '#ffffff');
-            t(294, open ? `„${D.nick}“` : '', 18, '#ffcc22');
-            t(322, open ? `${D.from} · ${D.record}` : 'zaključano', 17, '#c0b090');
-            if (beaten) t(352, 'POBIJEĐEN ✔', 18, '#60e080');
-            else if (open) t(352, 'BORI SE!', 20, '#ffdd33');
-            if (open) {
-                const z = this.add.zone(cx, cy + ch / 2, cw, ch).setInteractive({ useHandCursor: true });
-                z.on('pointerover', () => { g.lineStyle(4, 0xffffff); g.strokeRoundedRect(cx - cw / 2, cy, cw, ch, 14); });
-                z.on('pointerout', () => { g.lineStyle(4, beaten ? 0x40d060 : 0xf0d060); g.strokeRoundedRect(cx - cw / 2, cy, cw, ch, 14); });
-                z.on('pointerdown', () => { Sound.init(); Sound.sfx('select'); this.scene.start('Intro', { idx: i }); });
-            }
+            const beaten = save.beaten.includes(D.id), open = i <= save.unlocked || beaten, x = 184 + (i % 3) * 328, y = 262 + Math.floor(i / 3) * 226;
+            const c = this.add.container(x, y).setDepth(21), left = 7, mid = left + 66;
+            const t = (yy, str, size, col) => { const o = txt(this, mid, yy, str, size, col, null, { wordWrap: { width: 128 } }).setOrigin(0.5, 0); c.add(o); return o; };
+            c.add(this.add.image(0, 0, 'ui/' + Ui.card(this, D, open)).setScale(1 / K));
+            t(-80, `${i + 1}.`, 15, open ? '#2f62b8' : '#4a3c40');
+            const name = t(-60, open ? D.name : '???', 19, open ? Ui.BROWN : '#4a3c40');
+            if (open) { const nick = t(-58 + name.height, `„${D.nick}“`, 14, Ui.RED); t(-54 + name.height + nick.height, `${D.from}\n${D.record}`, 14, '#7a5a40'); }
+            t(56, beaten ? 'POBIJEĐEN' : open ? 'BORI SE!' : 'zaključano', beaten ? 15 : 17, beaten ? '#2f8a3a' : open ? Ui.RED : '#4a3c40');
+            if (beaten) c.add(this.add.image(-128, -78, 'ui/zvijezda').setScale(1.1 / K).setAngle(-12));
+            if (!open) return;
+            Ui.clickable(c, 310, 206, 1.04, () => this.scene.start('Intro', { idx: i }));
         });
-        if (save.beaten.length >= OPPONENTS.length) {
-            this.add.text(W / 2, 584, '★ Dudek je prvak Podravine! Možeš se boriti s kim god hoćeš.', {
-                fontFamily: FONT, fontSize: '22px', color: '#ffe060', stroke: '#000000', strokeThickness: 4,
-            }).setOrigin(0.5);
-        }
-        button(this, 150, 700, '← NAZAJ', () => this.scene.start('Title'), 26);
-        const next = Math.min(save.unlocked, OPPONENTS.length - 1);
-        button(this, W - 190, 700, 'SLJEDEĆA BORBA →', () => this.scene.start('Intro', { idx: next }), 26);
-        this.input.keyboard.once('keydown-ENTER', () => { Sound.init(); this.scene.start('Intro', { idx: next }); });
-        this.input.keyboard.once('keydown-ESC', () => this.scene.start('Title'));
+        const go = () => { Sound.init(); this.scene.start('Intro', { idx: save.unlocked }); }, back = () => this.scene.start('Title');
+        Ui.button(this, 146, 672, 210, '← NAZAJ', back, 24);
+        Ui.button(this, W - 206, 672, 330, 'SLJEDEĆA BORBA →', go, 24);
+        this.input.keyboard.once('keydown-ENTER', go);
+        this.input.keyboard.once('keydown-ESC', back);
     }
 }
 
-class IntroScene extends Phaser.Scene {
+class IntroScene extends HallScene {
     constructor() { super('Intro'); }
     init(data) { this.idx = data.idx; }
     create() {
         const D = OPPONENTS[this.idx];
-        backdrop(this, 0.6);
-        portrait(this, DUDEK, 230, 470, 1.1, null, { lx: -40, ly: -160, rx: 40, ry: -160 });
-        portrait(this, D.look, 794, 470, 1.1, null, { face: 'angry', lx: -45, ly: -150, rx: 45, ry: -150 });
-        const t = (x, y, str, size, col, o = {}) => this.add.text(x, y, str, Object.assign({
-            fontFamily: FONT, fontSize: size + 'px', color: col, stroke: '#000000', strokeThickness: 5, align: 'center',
-        }, o)).setOrigin(0.5).setDepth(20);
-        t(W / 2, 60, `${this.idx + 1}. BORBA`, 30, '#c0b090');
-        t(W / 2, 330, 'VS', 110, '#ff3a3a', { fontStyle: 'bold', strokeThickness: 12 });
-        t(230, 120, 'DUDEK', 40, '#ffffff', { fontStyle: 'bold' });
-        t(230, 160, 'Gruntovec · 0 – 0', 20, '#c0b090');
-        t(794, 120, D.name.toUpperCase(), 40, '#ffffff', { fontStyle: 'bold' });
-        t(794, 160, `„${D.nick}“ · ${D.from} · ${D.record}`, 20, '#ffcc22');
-        t(794, 188, D.job, 18, '#c0b090');
-        const band = this.add.graphics().setDepth(19);
-        band.fillStyle(0x000000, 0.75); band.fillRect(0, 590, W, 178);
-        t(W / 2, 624, `${D.name}: „${D.intro}“`, 22, '#ff9a7a', { wordWrap: { width: 900 } });
-        t(W / 2, 686, `${DIDA}: „${D.tips[0]}“`, 18, '#9fe0ff', { wordWrap: { width: 940 } });
-        const go = t(W / 2, 742, 'SPACE ili klik — u ring!', 20, '#ffdd33');
-        this.tweens.add({ targets: go, alpha: 0.3, yoyo: true, repeat: -1, duration: 600 });
+        this.setup(this.idx, 0.22);
+        this.boxer('dudek', 220, 372, 1.05, {}, sway(-40, -92, 52, -72));
+        this.boxer(D.id, W - 220, 372, 1.05, { face: 'angry' }, sway(-52, -72, 40, -92));
+        const rays = Ui.pic(this, 'zraka', W / 2, 330).setDepth(12);
+        this.tweens.add({ targets: rays, angle: 360, duration: 24000, repeat: -1 });
+        txt(this, W / 2, 328, 'VS', 92, Ui.RED, '#fff6dc').setStroke(Brush.INK, 14).setDepth(22);
+        txt(this, W / 2, 128, `${this.idx + 1}. BORBA`, 34, Ui.GOLD);
+        const plate = (x, name, a, b) => { Ui.board(this, x, 64, 400, 120); txt(this, x, 41, name, 27, Ui.RED, null).setDepth(22); txt(this, x, 67, a, 15, Ui.BROWN, null).setDepth(22); if (b) txt(this, x, 88, b, 13, '#7a5a40', null).setDepth(22); };
+        plate(212, 'DUDEK', 'Gruntovec · 0 – 0', 'seljak i sanjar');
+        plate(W - 212, D.name.toUpperCase(), `„${D.nick}“ · ${D.from} · ${D.record}`, D.job);
+        Ui.board(this, W / 2, 644, 980, 232).setDepth(20);
+        const say = (y, who, s, col) => txt(this, W / 2, y, `${who}: „${s}“`, 19, col, null, { wordWrap: { width: 880 }, lineSpacing: 3 }).setDepth(22);
+        say(596, D.name, D.intro, '#a8201c');
+        say(662, DIDA, D.tips[0], '#2f62b8');
+        const go = txt(this, W / 2, 724, 'SPACE ili klik — u ring!', 20, Ui.GOLD).setDepth(23);
+        this.tweens.add({ targets: go, scale: 1.07, yoyo: true, repeat: -1, duration: 600 });
         const start = () => { Sound.init(); Sound.sfx('bell1'); this.scene.start('Fight', { idx: this.idx }); };
         this.input.once('pointerdown', start);
         this.input.keyboard.once('keydown-SPACE', start);
@@ -149,72 +127,57 @@ class IntroScene extends Phaser.Scene {
     }
 }
 
-class ResultScene extends Phaser.Scene {
+class ResultScene extends HallScene {
     constructor() { super('Result'); }
     init(data) { this.r = data; }
     create() {
         const r = this.r, D = OPPONENTS[r.idx], last = r.idx === OPPONENTS.length - 1;
-        const save = loadSave();
         if (r.win) {
+            const save = loadSave();
             if (!save.beaten.includes(D.id)) save.beaten.push(D.id);
-            save.unlocked = Math.max(save.unlocked, Math.min(r.idx + 1, OPPONENTS.length - 1));
-            writeSave(save);
+            writeSave({ beaten: save.beaten });
         }
-        backdrop(this, 0.6);
-        const champion = r.win && last;
-        if (r.win) {
-            portrait(this, DUDEK, 300, 470, 1.15, null, { lx: -110, ly: -230, rx: 110, ry: -230, face: 'grin' });
-            const loser = portrait(this, D.look, 780, 600, 0.9, null, { face: 'ko', lx: -140, ly: -10, rx: 140, ry: -10 });
-            loser.setRotation(1.3);
-        } else {
-            portrait(this, D.look, 724, 470, 1.15, null, { lx: -110, ly: -230, rx: 110, ry: -230, face: 'grin' });
-            const loser = portrait(this, DUDEK, 300, 600, 0.9, null, { face: 'ko', lx: -140, ly: -10, rx: 140, ry: -10 });
-            loser.setRotation(-1.3);
+        this.setup(r.idx, 0.2);
+        const finale = r.win && D.finale, [winner, loser] = r.win ? ['dudek', D.id] : [D.id, 'dudek'];
+        this.boxer(loser, 800, 600, 0.86, { face: 'ko', rot: 1.35, lx: -135, ly: -10, rx: 135, ry: 10 });
+        this.boxer(winner, 178, 430, 1, { face: 'grin' }, cheering);
+        if (r.win) { this.hall.cheer(finale ? 1e9 : 9000, 1); if (finale) Sound.sfx('cheer'); }
+        if (finale) for (let i = 0; i < 70; i++) {
+            const o = this.add.rectangle(Math.random() * W, -20, 9, 15, [0xe02a26, 0xfffaf0, 0x2f62b8, 0xf6c42c][i % 4]).setStrokeStyle(1.6, 0x2a1a14).setDepth(19);
+            this.tweens.add({ targets: o, y: H + 20, angle: 720, duration: 3200 + Math.random() * 2600, delay: Math.random() * 3000, repeat: -1 });
         }
-        if (champion) {
-            const g = this.add.graphics().setDepth(4);
-            const cols = [0xd42a2a, 0xffffff, 0x2a4ad4, 0xffd020];
-            for (let i = 0; i < 120; i++) { g.fillStyle(cols[i % 4]); g.fillRect(Math.random() * W, Math.random() * H, 8, 14); }
-            Sound.sfx('cheer');
-        }
-        const t = (y, str, size, col, o = {}) => this.add.text(W / 2, y, str, Object.assign({
-            fontFamily: FONT, fontSize: size + 'px', color: col, stroke: '#000000', strokeThickness: 6, align: 'center', wordWrap: { width: 900 },
-        }, o)).setOrigin(0.5).setDepth(20);
         const how = r.how === 'odluka' ? 'odlukom sudaca' : `${r.how} u ${r.round}. rundi (${r.time})`;
-        t(70, champion ? 'PRVAK PODRAVINE!' : r.win ? 'POBJEDA!' : 'PORAZ!', 76, r.win ? '#ffcc22' : '#ff5050', { fontStyle: 'bold', strokeThickness: 10 });
-        t(138, `${r.win ? 'Dudek je pobijedil' : 'Dudek je izgubil'} ${how}`, 26, '#ffffff');
-        t(176, `Bodovi: ${r.points}`, 22, '#c0b090');
-        t(232, r.win ? D.win : D.lose, 24, r.win ? '#9fe0a0' : '#ff9a7a');
-        if (champion) t(300, 'Cijeli Gruntovec slavi v vatrogasnom domu, a Dida Imbro vozi bicikl oko ringa s pojasom na ramenu!', 22, '#ffe9a0');
-        if (r.win && !last) {
-            button(this, W / 2, 680, 'SLJEDEĆI PROTIVNIK →', () => this.scene.start('Intro', { idx: r.idx + 1 }), 34);
-            button(this, W / 2, 736, 'LIGA', () => this.scene.start('Select'), 24);
-        } else if (r.win) {
-            button(this, W / 2, 690, 'LIGA', () => this.scene.start('Select'), 34);
-        } else {
-            button(this, W / 2, 680, 'REVANŠ!', () => this.scene.start('Intro', { idx: r.idx }), 38);
-            button(this, W / 2, 736, 'LIGA', () => this.scene.start('Select'), 24);
-        }
+        txt(this, 676, 86, finale ? finale.head : r.win ? 'POBJEDA!' : 'PORAZ!', finale ? 58 : 80, r.win ? Ui.GOLD : '#ff5a4a').setDepth(23);
+        Ui.board(this, 676, finale ? 288 : 252, 640, finale ? 290 : 220);
+        const t = (y, str, size, col) => txt(this, 676, y, str, size, col, null, { wordWrap: { width: 530 }, lineSpacing: 4 }).setDepth(22);
+        t(186, `${r.win ? 'Dudek je pobijedil' : 'Dudek je izgubil'} ${how}`, 21, Ui.BROWN);
+        t(218, `Bodovi: ${r.points}`, 19, '#2f62b8');
+        t(276, r.win ? D.win : D.lose, 23, r.win ? '#2f8a3a' : '#a8201c');
+        if (finale) t(360, finale.story, 19, Ui.BROWN);
+        const intro = idx => () => this.scene.start('Intro', { idx }), league = () => this.scene.start('Select');
+        const [label, next] = !r.win ? ['REVANŠ!', intro(r.idx)] : last ? ['LIGA', league] : ['SLJEDEĆI PROTIVNIK →', intro(r.idx + 1)];
+        Ui.button(this, W / 2, 668, last || !r.win ? 260 : 460, label, next, 32);
+        if (next !== league) Ui.button(this, W / 2, 733, 150, 'LIGA', league, 21);
     }
 }
 
 const config = {
     type: Phaser.AUTO,
-    width: W,
-    height: H,
+    width: W * K,
+    height: H * K,
     parent: 'game-container',
-    backgroundColor: '#000000',
+    backgroundColor: '#1c1014',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     scene: [TitleScene, SelectScene, IntroScene, FightScene, ResultScene],
 };
 
 function startGame() { new Phaser.Game(config); }
 
-// Text is drawn into canvases, so wait (briefly) for the pixel font, including its Latin Extended
-// subset for č ć š ž đ, before the first scene renders any.
+// The lettering is painted into pictures, so wait (briefly) for the font, including its Latin
+// Extended subset for č ć š ž đ, before the first scene paints any.
 if (document.fonts && document.fonts.load) {
     Promise.race([
-        Promise.all([document.fonts.load('24px "Pixelify Sans"', 'AaČčĆćŠšŽžĐđ'), document.fonts.load('bold 24px "Pixelify Sans"', 'AaČčĆćŠšŽžĐđ')]),
+        document.fonts.load('24px "Titan One"', 'AaČčĆćŠšŽžĐđ'),
         new Promise(r => setTimeout(r, 2500)),
     ]).then(startGame, startGame);
 } else startGame();
