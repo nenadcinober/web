@@ -26,6 +26,8 @@ const Main = window.Main = {
   },
 
   onBooted() {
+    $('title').src = D.Art.title();
+    $('menu').style.backgroundImage = `url(${D.Art.menuPicture()})`;
     $('loading').classList.add('hidden');
     this.renderMenu();
   },
@@ -43,7 +45,7 @@ const Main = window.Main = {
     };
     if (!this.heroImgs) {
       this.heroImgs = {};
-      for (const k of Object.keys(D.CLASSES)) this.heroImgs[k] = D.Art.figure(D.Art.HEROES[k], 3, 2).toDataURL();
+      for (const k of Object.keys(D.CLASSES)) this.heroImgs[k] = D.Art.portrait(k);
     }
     cards($('classPick'), Object.entries(D.CLASSES), 'cls', k => this.heroImgs[k]);
     cards($('sizePick'), Object.entries(D.SIZES), 'size');
@@ -62,7 +64,7 @@ const Main = window.Main = {
       const r = recs[`${s}-${d}`];
       if (r) rows.push(`${D.SIZES[s].label} / ${D.DIFFICULTY[d].label}: ${D.fmtTime(r.time)} (${D.CLASSES[r.cls].name}, razina ${r.level})`);
     }
-    $('records').innerHTML = rows.length ? `<div style="color:#8a6d3b;font-family:Cinzel,serif">Najbolja vremena</div>${rows.join('<br>')}` : '';
+    $('records').innerHTML = rows.length ? `<div style="color:#ffe08a;font-family:'Titan One',sans-serif">Najbolja vremena</div>${rows.join('<br>')}` : '';
   },
 
   newRun() {
@@ -90,8 +92,8 @@ const Main = window.Main = {
     this.start('town');
     setTimeout(() => {
       D.UI.banner(D.THEMES.town.name, 'Ulaz u podrum je na jugu sela');
-      D.UI.log('Teta Jaga prodaje i kupuje, župnik Ivo liječi.', '#c8b898');
-      D.UI.log('Esc za kontrole.', '#8f8270');
+      D.UI.log('Teta Jaga prodaje i kupuje, župnik Ivo liječi.', '#ffe9c8');
+      D.UI.log('Esc za kontrole.', '#d8c4bc');
     }, 600);
   },
 
@@ -165,4 +167,5 @@ const Main = window.Main = {
   },
 };
 
-window.addEventListener('load', () => Main.init());
+// signs and icons are painted with the lettering font, so it has to be here first; not for ever, though
+window.addEventListener('load', () => Promise.race([document.fonts.load(`20px ${FONT}`), new Promise(r => setTimeout(r, 2500))]).catch(() => 0).then(() => Main.init()));

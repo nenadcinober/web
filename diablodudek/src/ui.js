@@ -150,7 +150,7 @@ const UI = D.UI = {
   log(msg, color) {
     const el = document.createElement('div');
     el.textContent = msg;
-    el.style.color = color || '#d8cbb0';
+    el.style.color = color || '#f0e2c4';
     const log = $('log');
     log.appendChild(el);
     while (log.children.length > 6) log.removeChild(log.firstChild);
@@ -160,7 +160,7 @@ const UI = D.UI = {
 
   banner(title, sub) {
     const b = $('banner');
-    b.innerHTML = `${D.esc(title)}${sub ? `<div style="font-size:18px;color:#c8b898">${D.esc(sub)}</div>` : ''}`;
+    b.innerHTML = `${D.esc(title)}${sub ? `<div style="font-size:18px;color:#ffe9c8">${D.esc(sub)}</div>` : ''}`;
     b.classList.remove('hidden');
     b.style.opacity = '1';
     clearTimeout(this.bannerT);
@@ -179,8 +179,8 @@ const UI = D.UI = {
 
   paintCell(x, y) {
     const s = this.scene, v = s.grid[y * s.w + x], c = this.bctx;
-    if (v === D.Dungeon.FLOOR) c.fillStyle = s.isTown ? '#4a5a30' : '#3a332c';
-    else if (v === D.Dungeon.LAVA) c.fillStyle = '#b03a10';
+    if (v === D.Dungeon.FLOOR) c.fillStyle = s.isTown ? '#4f8a44' : '#5a4658';
+    else if (v === D.Dungeon.LAVA) c.fillStyle = s.floor.theme === 'caves' ? '#3a92b0' : '#e85a1c';
     else {
       let edge = false;
       for (let dy = -1; dy <= 1 && !edge; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -188,7 +188,7 @@ const UI = D.UI = {
         if (nx >= 0 && ny >= 0 && nx < s.w && ny < s.h && s.grid[ny * s.w + nx] !== D.Dungeon.WALL) { edge = true; break; }
       }
       if (!edge) return;
-      c.fillStyle = s.isTown ? '#8a6a40' : '#b8a888';
+      c.fillStyle = s.isTown ? '#2c5a30' : '#e0c4a0';
     }
     c.fillRect(x, y, 1, 1);
   },
@@ -349,7 +349,7 @@ const UI = D.UI = {
     for (const [k, p] of Object.entries(D.POTIONS)) {
       const full = rp.potions[k] >= p.max;
       html += `<div class="shoprow ${rp.gold < p.price ? 'poor' : ''}" data-act="buypot" data-k="${k}"><img src="${D.Art.iconURL[p.icon]}">
-        <span class="nm">${p.name} <span style="color:#8f8270">(${rp.potions[k]}/${p.max})</span></span><span class="pr">${full ? 'puno' : p.price + ' din'}</span></div>`;
+        <span class="nm">${p.name} <span style="color:#b8a49c">(${rp.potions[k]}/${p.max})</span></span><span class="pr">${full ? 'puno' : p.price + ' din'}</span></div>`;
     }
     html += '</div><div class="sub">Oprema</div><div class="shoplist">';
     this.shopStock().forEach((it, i) => {
@@ -386,7 +386,7 @@ const UI = D.UI = {
     for (const i of run.waypoints.slice().sort((a, b) => a - b)) {
       const name = i === 0 ? D.THEMES.town.name : run.floors[i].name;
       const cur = i === run.floorIndex;
-      html += `<button class="mid" data-act="wp" data-i="${i}" ${cur ? 'disabled style="opacity:.5"' : ''}>${D.esc(name)}${i ? ` <span style="color:#8f8270;font-size:13px">(razina ${i})</span>` : ''}</button>`;
+      html += `<button class="mid" data-act="wp" data-i="${i}" ${cur ? 'disabled style="opacity:.5"' : ''}>${D.esc(name)}${i ? ` <span style="color:#b8a49c;font-size:13px">(razina ${i})</span>` : ''}</button>`;
     }
     html += '</div>';
     $('panel-wp').innerHTML = html;
@@ -569,7 +569,7 @@ const UI = D.UI = {
     if (!s || !G.run) { this.hideTip(); return; }
     if (s.dataset.skill) {
       const sk = D.SKILLS[s.dataset.skill], rank = G.scene.skillRank(s.dataset.skill);
-      this.showTip(`<div class="tt-name" style="color:#e8d5a8">${sk.name}</div><div>${sk.desc}</div>
+      this.showTip(`<div class="tt-name" style="color:#ffe9b0">${sk.name}</div><div>${sk.desc}</div>
         <div class="tt-base">${rank ? `Rang ${rank}` : `Nauči u prozoru junaka (C) od razine ${sk.req}`}</div>
         <div class="tt-hint">Desni klik baca odabranu vještinu</div>`, e.clientX, e.clientY);
     } else if (s.dataset.pot) {
@@ -612,7 +612,7 @@ const UI = D.UI = {
     this.modalKind = 'menu';
     const run = G.run;
     this.showModal(`<h2>Pauza</h2>
-      <p style="color:#8f8270">${D.SIZES[run.size].label} karta &middot; ${D.DIFFICULTY[run.difficulty].label} &middot; ${D.fmtTime(run.elapsed)}</p>
+      <p style="color:#b8a49c">${D.SIZES[run.size].label} karta &middot; ${D.DIFFICULTY[run.difficulty].label} &middot; ${D.fmtTime(run.elapsed)}</p>
       <button class="mid" data-act="resume">Nastavi</button><br>
       <button class="mid" data-act="help">Kontrole</button><br>
       <button class="mid" data-act="sound">${D.Sfx.muted ? 'Zvuk: isključen' : 'Zvuk: uključen'}</button><br>
@@ -635,7 +635,7 @@ const UI = D.UI = {
       <tr><td>Razmak</td><td>Zatvori prozore</td></tr>
       <tr><td>M</td><td>Isključi zvuk</td></tr>
       <tr><td>Esc</td><td>Izbornik</td></tr></table>
-      <p style="color:#8f8270;max-width:460px">Siđi razinu po razinu. Gazde zatvaraju stube dok ne padnu. Sredi Crnog Dudeka na
+      <p style="color:#b8a49c;max-width:460px">Siđi razinu po razinu. Gazde zatvaraju stube dok ne padnu. Sredi Crnog Dudeka na
       najdubljoj razini i pobijedio si. Putokazi i autobus te vrate u Gruntovec, gdje prodaš plijen i kupiš pića.</p>
       <button class="mid" data-act="resume">Natrag</button>`);
   },

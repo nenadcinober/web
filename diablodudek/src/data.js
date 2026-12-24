@@ -69,7 +69,7 @@ D.CLASSES = {
   },
   amazon: {
     name: 'Regica', primary: 'dex', base: { str: 20, dex: 30, vit: 20, ene: 15 },
-    lifePerVit: 3, lifePerLvl: 5, manaPerEne: 1.5, manaPerLvl: 1.5,
+    lifePerVit: 3, lifePerLvl: 6, manaPerEne: 1.5, manaPerLvl: 1.5,
     attack: 'bow', atkRange: 430, atkCd: 0.55,
     weapons: [
       { icon: 'bow', names: ['Luk od lijeske', 'Lovački luk', 'Dravski dugi luk'], min: 2, max: 7 },
@@ -81,7 +81,7 @@ D.CLASSES = {
   },
   sorceress: {
     name: 'Mamica', primary: 'ene', base: { str: 10, dex: 20, vit: 20, ene: 30 },
-    lifePerVit: 3, lifePerLvl: 4, manaPerEne: 2, manaPerLvl: 2,
+    lifePerVit: 3.5, lifePerLvl: 6, manaPerEne: 2, manaPerLvl: 2,
     attack: 'spark', atkRange: 400, atkCd: 0.5,
     weapons: [
       { icon: 'staff', names: ['Štap', 'Pastirski štap', 'Štap svetog Florijana'], min: 2, max: 6 },
@@ -138,11 +138,11 @@ D.MONSTERS = {
 };
 
 D.BOSSES = {
-  gravekeeper: { name: 'Grobar Štef', art: 'gravekeeper', hp: 280, dmg: 10, speed: 82, cd: 1.5, range: 70, radius: 34, xp: 22,
+  gravekeeper: { name: 'Grobar Štef', hp: 280, dmg: 10, speed: 82, cd: 1.5, range: 70, radius: 34, xp: 22,
                  abilities: ['charge', 'slam', 'summon'], minions: 'skeleton', title: 'Mrtvi tu ne počivaju u miru.' },
-  venom:       { name: 'Coprnica Bara', art: 'venom', hp: 340, dmg: 9, speed: 92, cd: 1.4, range: 64, radius: 30, xp: 26,
+  venom:       { name: 'Coprnica Bara', hp: 340, dmg: 9, speed: 92, cd: 1.4, range: 64, radius: 30, xp: 26,
                  abilities: ['spray', 'poisonNova', 'summon', 'charge'], minions: 'spider', title: 'Njezini pauki su gladni.' },
-  lord:        { name: 'Crni Dudek, gospodar pakla', art: 'lord', hp: 480, dmg: 11, speed: 86, cd: 1.5, range: 74, radius: 38, xp: 40,
+  lord:        { name: 'Crni Dudek, gospodar pakla', hp: 480, dmg: 11, speed: 86, cd: 1.5, range: 74, radius: 38, xp: 40,
                  abilities: ['fireRing', 'breath', 'charge', 'summon', 'slam'], minions: 'knight', title: 'Kaj si mislil, da buš lako?' },
 };
 
