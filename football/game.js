@@ -1,11 +1,11 @@
 'use strict';
 
 const STEP_MS = 1000 / 60;
+const PAINT_MS = 3;                            // of every frame, for the pictures not needed yet
 const STICK_R = 70;
 const DRIFT_FADE = 0.85, DRIFT_MAX = 150;     // how fast a correction is worked off, and when it is a jump
 const BANNERS = { throw: 'AUT', corner: 'KORNER', goalkick: 'GOL-AUT', freekick: 'PREKRŠAJ', penalty: 'JEDANAESTERAC' };
-const ZOOM = 0.9;                             // the pitch is seen from further away than it is drawn
-const RADAR = { x: VIEW_W - 134, y: 8, w: 124, h: 58 };   // clear of a man taking a corner at either end
+const RADAR = { x: VIEW_W - 134, y: 14, w: 120, h: 52 };   // clear of a man taking a corner at either end
 // the left hand on S and D with the thumb on the space bar for sprint, the right on the arrows; the
 // old keys still work. The simulation's through ball is left without a button: players found it no use
 const ACTION_KEYS = { pass: ['S', 'X'], shoot: ['D', 'C'] };
@@ -17,7 +17,7 @@ const SPRINT_STICK = 1.4;                     // on a touch screen the stick pus
 // a wide phone the thumbs rest on the bars beside it, so track them on the whole page instead.
 const fingers = new Map();
 function trackFingers(el) {
-  const at = e => ({ x: game.scale.transformX(e.pageX), y: game.scale.transformY(e.pageY) });
+  const at = e => ({ x: game.scale.transformX(e.pageX) / RES, y: game.scale.transformY(e.pageY) / RES });
   const lift = e => fingers.delete(e.pointerId);
   el.addEventListener('pointerdown', e => {
     const { x, y } = at(e);
@@ -34,14 +34,14 @@ class MatchScene extends Phaser.Scene {
   constructor() { super('match'); }
 
   // mode: cpu | host | guest; teams: the two sides, the one on the left first; contest: 'league' or 'cup' if
-  // this match belongs to one
-  init({ mode, teams, contest = null, number = 1 }) {
+  // this match belongs to one; ground: the team at whose place they play
+  init({ mode, teams, contest = null, number = 1, ground = teams[0] }) {
+    this.hosts = teams.indexOf(ground);
     Object.assign(this, { mode, contest, number, teams: teams.map(id => TEAMS[id]) });
   }
 
   create() {
     Sound.use(this.sound);
-    paintPitch(this);
     const send = d => Net.send(d);
     const squads = this.teams.map(t => t.players);
     this.match = this.mode === 'host' ? new HostMatch(this.number, squads, send)
@@ -57,27 +57,20 @@ class MatchScene extends Phaser.Scene {
     this.drift = this.sim.players.concat(this.sim.ball).map(() => ({ x: 0, y: 0, z: 0 }));
     this.acc = 0;
     this.rematch = false;                     // all buttons let go since the final whistle
-    this.roll = { x: 0, y: 0 };
 
-    this.add.image(PITCH_TEX_X, TEX_TOP, 'pitch').setOrigin(0).setDepth(-1000);
-    drawGoal(this, 0, -1);
-    drawGoal(this, PITCH_L, 1);
-    this.ballShadow = this.add.ellipse(0, 0, 20, 9, 0x000000, 0.35).setDepth(-500);
-    this.figures = this.sim.players.map(() => ({
-      shadow: this.add.ellipse(0, 0, 44, 17, 0x000000, 0.28).setDepth(-500),
-      body: this.add.image(0, 0, '__DEFAULT').setOrigin(0.5, FEET_Y / FRAME_H),
-    }));
-    this.ringG = this.add.ellipse(0, 0, 52, 24).setStrokeStyle(3, 0xffe14d, 0.9).setDepth(-400);
-    this.ballG = this.add.graphics();
+    this.ground = new Grounds.Ground(this, [this.teams[this.hosts], this.teams[1 - this.hosts]]);
+    this.goals = [new Goal(this, 0, -1), new Goal(this, PITCH_L, 1)];
+    this.figures = this.sim.players.map(p => new Figure(this, p));
+    this.ringG = this.add.ellipse(0, 0, 54, 25).setStrokeStyle(3.5, 0xffe14d, 0.95).setDepth(-400);
+    this.ball = new Ball(this);
     this.unpainted = runningPictures(this.sim.players);
     this.markerG = this.add.graphics().setDepth(4000);
-    this.nameText = hudText(this, 0, 0, '', 18).setScrollFactor(1).setDepth(4001).setStroke('#101522', 4);
+    this.nameText = hudText(this, 0, 0, '', 18).setScrollFactor(1).setDepth(4001);
 
-    this.cameras.main.setZoom(ZOOM).setBounds(PITCH_TEX_X, TEX_TOP, PITCH_L - 2 * PITCH_TEX_X, TEX_H);
+    this.cameras.main.setZoom(ZOOM * RES).setBounds(LAND_X, LAND_TOP, LAND_W, LAND_BOTTOM - LAND_TOP);
     this.camX = this.sim.ball.x;
-    this.crowd = crowdRows(this);
     // the lettering, radar and touch pads keep their size on a camera of their own
-    this.hudCamera = this.cameras.add(0, 0, VIEW_W, VIEW_H);
+    this.hudCamera = this.cameras.add(0, 0, VIEW_W * RES, VIEW_H * RES).setOrigin(0, 0).setZoom(RES);
     this.sorted = new WeakSet();
     this.events.on('prerender', () => this.sortLayers());
 
@@ -132,27 +125,30 @@ class MatchScene extends Phaser.Scene {
   }
 
   createHud() {
-    this.scoreText = hudText(this, VIEW_W / 2, 24, '', 26);
-    hudButton(this, 0, 24, '≡ IZBORNIK', 17, () => this.toMenu()).setOrigin(0, 0.5);
-    this.clockText = hudText(this, 14, 54, '', 17).setOrigin(0, 0.5);
+    UI.sign(this, VIEW_W / 2, 36, 590, 60);
+    this.scoreText = hudText(this, VIEW_W / 2, 26, '', 29, GOLD);
+    this.teams.forEach((team, i) => {
+      const side = i ? 1 : -1;
+      UI.crest(this, team.id, VIEW_W / 2 + side * 262, 36, 0.62);
+      hudText(this, VIEW_W / 2 + side * 157, 34, team.name, 22);
+    });
+    this.clockText = hudText(this, VIEW_W / 2, 50, '', 12);
+    signButton(this, 88, 36, 'IZBORNIK', 17, () => this.toMenu(), CREAM, 150);
     this.banner = hudText(this, VIEW_W / 2, 300, '', 84, GOLD).setVisible(false);
     this.hint = hudText(this, VIEW_W / 2, VIEW_H - 27, isTouch(this)
       ? 'Palac do ruba: sprint · s loptom DODAJ / UDARI (drži za jače) · bez lopte: promijeni / klizi'
       : 'Strelice: trči · Razmak: sprint · S: dodaj (drži za visoku), bez lopte mijenja igrača · D: udari, bez lopte klizi\nEsc: izbornik', 16);
     this.hintFading = false;
     this.notice = hudText(this, VIEW_W / 2, 420, 'ČEKAM PROTIVNIKA…', 34).setVisible(false);
-    this.pingText = hudText(this, 14, 84, '', 17).setOrigin(0, 0.5);
+    this.pingText = hudText(this, 16, 82, '', 15).setOrigin(0, 0.5);
     this.panel = this.panelNote = null;
-    this.add.rectangle(RADAR.x, RADAR.y, RADAR.w, RADAR.h, 0x1f6b2c, 0.85).setOrigin(0).setStrokeStyle(2, 0xffffff, 0.8)
-      .setScrollFactor(0).setDepth(4990);
+    UI.radar(this, RADAR.x + RADAR.w / 2, RADAR.y + RADAR.h / 2, RADAR.w + 16, RADAR.h + 16);
     this.radarG = this.add.graphics().setScrollFactor(0).setDepth(4991);
     this.showScore();
   }
 
   showScore() {
-    const { score: [a, b], shootout } = this.sim;
-    const penalties = shootout ? ` (${shootout.goals.join(':')})` : '';
-    this.scoreText.setText(`${this.teams[0].name}  ${a} : ${b}${penalties}  ${this.teams[1].name}`);
+    this.scoreText.setText(this.sim.score.join(' : '));
   }
 
   createControls() {
@@ -174,12 +170,12 @@ class MatchScene extends Phaser.Scene {
     if (!isTouch(this)) return;
     const g = this.add.graphics().setScrollFactor(0).setDepth(4900);
     const pads = {
-      pass: { x: 800, y: 660, r: 58, color: 0x2f7fd0, label: 'DODAJ' },
-      shoot: { x: 935, y: 590, r: 64, color: 0xd8262c, label: 'UDARI' },
+      pass: { x: 800, y: 660, r: 58, color: '#2f6fd0', label: 'DODAJ' },
+      shoot: { x: 935, y: 590, r: 64, color: '#d62a22', label: 'UDARI' },
     };
-    for (const pad of Object.values(pads)) {
-      this.add.text(pad.x, pad.y, pad.label, { fontFamily: FONT, fontSize: 20, fontStyle: 'bold', color: '#ffffff' })
-        .setOrigin(0.5).setScrollFactor(0).setDepth(4901);
+    for (const [name, pad] of Object.entries(pads)) {
+      pad.pic = UI.button(this, `pad ${name}`, pad.x, pad.y, pad.r * 2, pad.color);
+      hudText(this, pad.x, pad.y, pad.label, 20).setDepth(4901);
     }
     this.touch = { g, pads };
   }
@@ -211,8 +207,7 @@ class MatchScene extends Phaser.Scene {
     }
     g.clear();
     for (const name of PLAYER_BUTTONS) {
-      const pad = pads[name];
-      g.fillStyle(pad.color, inp[name] ? 0.85 : 0.45).fillCircle(pad.x, pad.y, pad.r);
+      pads[name].pic.setAlpha(inp[name] ? 1 : 0.62).setScale(TS * (inp[name] ? 0.94 : 1));
     }
     if (stick) {
       g.fillStyle(0xffffff, 0.15).fillCircle(stick.downX, stick.downY, STICK_R);
@@ -253,11 +248,11 @@ class MatchScene extends Phaser.Scene {
     }
     for (const e of this.match.events) this.onEvent(e);
     this.match.events.length = 0;
-    for (const [p, pose] of this.unpainted.splice(0, 3)) playerTexture(this, p, pose);
+    for (const until = performance.now() + PAINT_MS; this.unpainted.length && performance.now() < until;) playerPictures(this, ...this.unpainted.shift());
     this.showClock();
     this.notice.setVisible(!this.gone && this.match.waiting);
     if (this.mode !== 'cpu' && Net.rtt) this.pingText.setText(`${Math.round(Net.rtt)} ms`);
-    this.draw(this.acc / STEP_MS);
+    this.draw(this.acc / STEP_MS, delta);
     if (this.gone || this.sim.state === 'full') this.waitForRematch(inp);
   }
 
@@ -270,8 +265,7 @@ class MatchScene extends Phaser.Scene {
       d.y *= DRIFT_FADE;
       d.z *= DRIFT_FADE;
     }
-    this.roll.x += this.sim.ball.vx;
-    this.roll.y += this.sim.ball.vy;
+    this.ball.roll(this.sim.ball.vx, this.sim.ball.vy);
     this.moveCamera();
   }
 
@@ -300,7 +294,8 @@ class MatchScene extends Phaser.Scene {
     if (e.type === 'goal') {
       this.showScore();
       throwConfetti(this, this.outfits[e.team].colors, 2200);
-      this.showBanner(`GOOOL!\n${this.creditGoal(e)}`, 80, 1500, e.team);
+      this.showBanner(this.creditGoal(e), 46, 2200, e.team, 350);
+      this.shout('GOOOL!', 2200);
     } else if (e.type === 'penalty') {
       this.showScore();
       this.showBanner(e.scored ? 'GOL!' : 'PROMAŠAJ!', 80, 1500, e.scored ? e.team : 1 - e.team);
@@ -323,8 +318,21 @@ class MatchScene extends Phaser.Scene {
     return name;
   }
 
-  showBanner(label, size, ms, team) {
-    this.banner.setText(label).setColor(team === this.you ? GOLD : PALE).setFontSize(size).setVisible(true).setScale(0.3);
+  // carved letters that jump in and are gone after so many milliseconds
+  shout(word, ms) {
+    const letters = UI.title(this, word, 226, 0.95);
+    letters.forEach((o, i) => {
+      const { scale } = o;
+      this.tweens.add({ targets: o.setScale(0), scale, duration: 320, delay: i * 55, ease: 'Back.out' });
+    });
+    this.time.delayedCall(ms, () => {
+      this.tweens.killTweensOf(letters);
+      letters.forEach(o => o.destroy());
+    });
+  }
+
+  showBanner(label, size, ms, team, y = 300) {
+    this.banner.setY(y).setText(label).setColor(team === this.you ? GOLD : PALE).setFontSize(size).setVisible(true).setScale(0.3);
     this.tweens.killTweensOf(this.banner);
     this.tweens.add({ targets: this.banner, scale: 1, duration: 300, ease: 'Back.out' });
     if (this.bannerTimer) this.bannerTimer.remove();
@@ -353,11 +361,14 @@ class MatchScene extends Phaser.Scene {
   showPanel(title, color, note) {
     if (this.panel) this.panel.destroy();
     this.banner.setVisible(false);
-    this.panelNote = hudText(this, 0, 76, note, 20);
+    const { score, shootout } = this.sim;
+    this.panelNote = inkText(this, 0, 104, note, 20);
     this.panel = this.add.container(VIEW_W / 2, VIEW_H / 2, [
-      this.add.rectangle(0, 0, 640, 230, 0x101522, 0.85).setStrokeStyle(4, 0xffffff, 0.9),
-      hudText(this, 0, -50, title, title.length > 12 ? 50 : 76, color),
-      hudText(this, 0, 22, this.scoreText.text, 28),
+      UI.board(this, 0, 0, 660, 310),
+      hudText(this, 0, -88, title, title.length > 12 ? 40 : 62, color),
+      ...this.teams.flatMap((team, i) => [UI.crest(this, team.id, i ? 205 : -205, -4, 1), inkText(this, i ? 205 : -205, 52, team.name, 21)]),
+      inkText(this, 0, 6, score.join(' : '), 62, RED),
+      inkText(this, 0, 58, shootout ? `jedanaesterci ${shootout.goals.join(' : ')}` : '', 19),
       this.panelNote,
     ]).setScrollFactor(0).setDepth(5001);
   }
@@ -383,7 +394,7 @@ class MatchScene extends Phaser.Scene {
   // minutes as in a real match: each half counts 45
   showClock() {
     const { half, clock, shootout } = this.sim, min = Math.min(45, Math.floor(clock / HALF_STEPS * 45));
-    const str = shootout ? 'JEDANAESTERCI' : `${half}. POLUVRIJEME  ${(half - 1) * 45 + min}'${clock > HALF_STEPS ? '+' : ''}`;
+    const str = shootout ? `JEDANAESTERCI  ${shootout.goals.join(' : ')}` : `${half}. POLUVRIJEME  ${(half - 1) * 45 + min}'${clock > HALF_STEPS ? '+' : ''}`;
     if (this.clockText.text !== str) this.clockText.setText(str);
   }
 
@@ -403,49 +414,45 @@ class MatchScene extends Phaser.Scene {
     const party = this.sim.party();
     const ahead = owner >= 0 ? this.sim.dirs[lastTeam] * 110 : clamp(ball.vx * 16, -170, 170);
     this.camX += ((party ? party.hero.x : ball.x + ahead) - this.camX) * 0.06;
-    const half = VIEW_W / 2 / this.cameras.main.zoom;
-    this.camX = clamp(this.camX, PITCH_TEX_X + half, PITCH_L - PITCH_TEX_X - half);
+    const half = VIEW_W / 2 / ZOOM;
+    this.camX = clamp(this.camX, LAND_X + half, LAND_X + LAND_W - half);
   }
 
-  draw(t) {
+  draw(t, delta) {
     const { players, ball, control } = this.sim, old = this.prev, drift = this.drift;
     const mix = (from, to) => from + (to - from) * t;
     // the near touchline stays where it was before the zoom; the stand fills the room above
-    this.cameras.main.centerOn(this.camX, VIEW_H - VIEW_H / 2 / this.cameras.main.zoom);
+    this.cameras.main.centerOn(this.camX, VIEW_H - VIEW_H / 2 / ZOOM);
 
     const party = this.sim.party(), beat = this.sim.timer - t;
-    this.crowd.forEach((row, i) => row.setVisible(party !== null).setY(TEX_TOP - Math.abs(Math.sin(beat * 0.16 + i * 1.3)) * 7));
+    this.seconds = (this.seconds || 0) + delta / 1000;
+    this.ground.show(this.camX, party && (party.team === this.hosts ? 0 : 1), this.seconds);
     this.ringG.setVisible(!party);
     this.nameText.setVisible(!party);
     this.markerG.clear();
     players.forEach((p, i) => {
       const x = mix(old.players[i].x, p.x) + drift[i].x, y = mix(old.players[i].y, p.y) + drift[i].y, pose = poseOf(p, party && (p.team === party.team ? 'joy' : 'gloom'), beat);
-      const { body, shadow } = this.figures[i];
-      const { key, flip } = playerTexture(this, p, pose);
-      body.setTexture(key).setFlipX(flip).setPosition(x, project(y, pose.lift)).setDepth(y);
-      shadow.setPosition(x, project(y) + 1);
+      this.figures[i].show(p, pose, x, y);
       if (i === control[this.you].active && !party) this.drawMarker(x, y);
     });
 
     const off = drift[players.length];
     const bx = mix(old.ball.x, ball.x) + off.x, by = mix(old.ball.y, ball.y) + off.y, bz = Math.max(0, mix(old.ball.z, ball.z) + off.z);
-    drawBall(this.ballG, this.roll.x, this.roll.y);
-    this.ballG.setPosition(bx, project(by, bz)).setDepth(by);
-    const lift = Math.min(1, bz / 160);
-    this.ballShadow.setPosition(bx, project(by)).setScale(1 + lift * 0.6).setAlpha(1 - lift * 0.6);
+    this.ball.show(bx, by, bz);
+    for (const goal of this.goals) goal.feel({ x: bx, y: by, z: bz });
     this.drawRadar();
   }
 
   // an arrow over the man you control, and the power of the kick being charged
   drawMarker(x, y) {
-    const g = this.markerG, top = project(y) - 84 * PLAYER_SCALE - 8, { btn, power } = this.sim.control[this.you];
+    const g = this.markerG, top = project(y) - 92 * PLAYER_SCALE - 8, { btn, power } = this.sim.control[this.you];
     this.ringG.setPosition(x, project(y) + 1);
-    g.fillStyle(0x101522, 1).fillTriangle(x - 11, top - 13, x + 11, top - 13, x, top + 3);
+    g.fillStyle(0x2a1a14, 1).fillTriangle(x - 11, top - 13, x + 11, top - 13, x, top + 3);
     g.fillStyle(0xffe14d, 1).fillTriangle(x - 7, top - 11, x + 7, top - 11, x, top - 1);
     const { stamina } = this.sim.control[this.you];
     if (stamina < 1) {                        // a thin bar under his name, red when nearly empty
       const feet = project(y);
-      g.fillStyle(0x101522, 0.85).fillRect(x - 21, feet + 30, 42, 6);
+      g.fillStyle(0x2a1a14, 0.85).fillRect(x - 21, feet + 30, 42, 6);
       g.fillStyle(stamina < 0.25 ? 0xff4136 : 0x7ee081, 1).fillRect(x - 20, feet + 31, 40 * stamina, 4);
     }
     const man = this.sim.players[this.sim.control[this.you].active], { name } = this.teams[man.team].players[man.role];
@@ -454,18 +461,19 @@ class MatchScene extends Phaser.Scene {
     if (!btn) return;
     const w = 56, high = btn === 'pass' ? power > LOFT_POWER : power > 0.8;
     const color = btn === 'pass' ? (high ? 0xb58cff : 0x4da3ff) : high ? 0xff4136 : 0xffd23f;
-    g.fillStyle(0x101522, 0.85).fillRect(x - w / 2 - 2, top - 30, w + 4, 11);
+    g.fillStyle(0x2a1a14, 0.85).fillRect(x - w / 2 - 2, top - 30, w + 4, 11);
     g.fillStyle(color, 1).fillRect(x - w / 2, top - 28, w * power, 7);
   }
 
   drawRadar() {
     const g = this.radarG.clear(), { players, ball, control } = this.sim;
-    const dot = (at, size, color) => g.fillStyle(color, 1).fillRect(
-      RADAR.x + clamp(at.x / PITCH_L, 0, 1) * RADAR.w - size / 2, RADAR.y + clamp(at.y / PITCH_W, 0, 1) * RADAR.h - size / 2, size, size);
-    g.lineStyle(1, 0xffffff, 0.5).lineBetween(RADAR.x + RADAR.w / 2, RADAR.y, RADAR.x + RADAR.w / 2, RADAR.y + RADAR.h);
-    for (const p of players) dot(p, 5, this.outfits[p.team].color);
-    dot(players[control[this.you].active], 7, 0xffe14d);
-    dot(ball, 4, 0xffffff);
+    const dot = (at, r, color) => {
+      const x = RADAR.x + clamp(at.x / PITCH_L, 0, 1) * RADAR.w, y = RADAR.y + clamp(at.y / PITCH_W, 0, 1) * RADAR.h;
+      g.fillStyle(0x2a1a14, 1).fillCircle(x, y, r + 1).fillStyle(color, 1).fillCircle(x, y, r);
+    };
+    for (const p of players) dot(p, 2.7, this.outfits[p.team].color);
+    dot(players[control[this.you].active], 3.6, 0xffe14d);
+    dot(ball, 2, 0xffffff);
   }
 }
 
@@ -474,10 +482,10 @@ Save.read();
 const game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  width: VIEW_W,
-  height: VIEW_H,
+  width: VIEW_W * RES,
+  height: VIEW_H * RES,
   backgroundColor: '#12301c',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [MenuScene, TeamScene, SeasonScene, LobbyScene, MatchScene],
+  scene: [BootScene, MenuScene, TeamScene, SeasonScene, LobbyScene, MatchScene],
 });
 trackFingers(document.getElementById('game'));
