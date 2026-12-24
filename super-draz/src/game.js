@@ -17,19 +17,22 @@ class GameScene extends Phaser.Scene {
         this.multi = {};
         this.timeLeft = L.time; this.timeAcc = 0;
         this.firebars = [];
-        this.tilesKey = 'tiles_' + L.theme;
+        // the rules' own view of the level: where the left edge of the screen is, in whole units
+        this.viewLeft = 0;
 
-        this.cameras.main.setBounds(0, 0, this.worldW, VH);
+        setupCamera(this);
         this.physics.world.setBounds(0, -400, this.worldW, VH + 800);
         this.physics.world.checkCollision.up = false;
         this.physics.world.checkCollision.down = false;
 
-        Backgrounds.addTo(this, L.theme, this.worldW);
+        this.world = new Worlds.World(this, L.theme, this.worldW);
+        this.skins = new Skins(this);
 
         const map = this.make.tilemap({ data: L.grid, tileWidth: T, tileHeight: T });
-        const ts = map.addTilesetImage('tiles', this.tilesKey, T, T, 0, 0);
-        this.layer = map.createLayer(0, ts, 0, 0).setDepth(10);
+        const ts = map.addTilesetImage('tiles', 'tiles', T, T, 0, 0);
+        this.layer = this.skins.hide(map.createLayer(0, ts, 0, 0));
         this.layer.setCollision(SOLID);
+        this.view = new Tiles.View(this, this.layer, L.theme);
 
         this.enemies = this.physics.add.group();
         this.items = this.physics.add.group();
@@ -45,6 +48,7 @@ class GameScene extends Phaser.Scene {
         p.throwUntil = 0; p.animT = 0; p.dead = false;
         this.setPower(this.st.power);
         p.prevBottom = p.body.bottom;
+        this.skins.player(p);
 
         this.physics.add.collider(p, this.layer, (pl, tile) => this.onPlayerTile(tile));
         this.physics.add.collider(p, this.platforms);
@@ -66,8 +70,8 @@ class GameScene extends Phaser.Scene {
 
         // Arcade copies body positions onto sprites only after update(), so a camera placed in
         // update() trails Dudek by one physics step and he jitters on screen
-        this.events.on('postupdate', this.followCamera, this);
-        this.events.once('shutdown', () => this.events.off('postupdate', this.followCamera, this));
+        this.events.on('postupdate', this.afterPhysics, this);
+        this.events.once('shutdown', () => this.events.off('postupdate', this.afterPhysics, this));
 
         this.makeHud();
         this.ctrl = new Controller(this);
@@ -80,10 +84,9 @@ class GameScene extends Phaser.Scene {
         const px = o.x * T + T / 2, bottom = (o.y + 1) * T;
         switch (o.type) {
             case 'coin': {
-                const c = this.coinGroup.create(px, o.y * T + T / 2, 'coin', 'c0');
+                const c = this.coinGroup.create(px, o.y * T + T / 2, 'coin');
                 c.body.setSize(26, 34);
-                c.setDepth(14);
-                c.play('spin');
+                this.skins.coin(c.setDepth(14));
                 break;
             }
             case 'goose': case 'snail': case 'hedgehog': case 'crow':
@@ -96,22 +99,23 @@ class GameScene extends Phaser.Scene {
                 pl.axis = o.axis || null; pl.speed = o.speed || 0;
                 if (pl.axis === 'x') { pl.min = o.x * T; pl.max = (o.x + o.range) * T; pl.body.setVelocityX(pl.speed); }
                 if (pl.axis === 'y') { pl.min = o.y * T; pl.max = (o.y + o.range) * T; pl.body.setVelocityY(pl.speed); }
+                this.skins.log(pl);
                 break;
             }
             case 'pole':
-                this.pole = this.add.image(px, bottom - T, 'pole').setOrigin(0.5, 1).setDepth(8);
+                this.pole = Art.put(this, 'pole', px, bottom - T).setDepth(8);
                 this.poleBase = bottom - T;
-                this.flag = this.add.image(px - 34, this.poleBase - 440, 'towel').setOrigin(0.5, 0).setDepth(7);
+                this.flag = Art.put(this, 'flag', px - 3, this.poleBase - 432).setDepth(7).play('flag');
                 break;
             case 'house':
-                this.house = this.add.image(o.x * T + 144, GROUND * T, 'house').setOrigin(0.5, 1).setDepth(5);
+                this.house = Art.house(this, this.L.theme, o.x * T + 144);
                 break;
             case 'decor':
-                this.add.image(o.x * T, bottom, o.kind).setOrigin(0, 1).setDepth(5);
+                prop(this, o.kind, (o.x + o.w / 2) * T, bottom);
                 break;
             case 'firebar': {
                 const fb = { cx: px, cy: o.y * T + T / 2, a: 0, speed: o.speed, parts: [] };
-                for (let i = 0; i < o.len; i++) fb.parts.push(this.add.image(fb.cx, fb.cy, 'ember').setDepth(16));
+                for (let i = 0; i < o.len; i++) fb.parts.push(this.add.image(fb.cx, fb.cy, 'ember').setScale(TS).setDepth(16));
                 this.firebars.push(fb);
                 break;
             }
@@ -120,14 +124,15 @@ class GameScene extends Phaser.Scene {
                 B.body.setSize(54, 118, false); B.body.setOffset(21, 18);
                 B.hp = 6; B.x0 = o.x0 * T; B.x1 = o.x1 * T; B.dir = -1; B.awake = false; B.dead = false;
                 B.nextMove = 0; B.nextJump = 0; B.nextFire = 0; B.throwUntil = 0;
+                this.skins.boss(B);
                 break;
             }
             case 'axe':
-                this.axe = this.physics.add.staticImage(px, bottom - T / 2, 'axe').setDepth(15);
+                this.axe = this.skins.wear(this.physics.add.staticImage(px, bottom - T / 2, 'axe').setDepth(15), 'p_axe');
                 this.tweens.add({ targets: this.axe, angle: 8, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.inOut' });
                 break;
             case 'regica':
-                this.regica = this.add.sprite(px, bottom, 'regica', 'stand').setOrigin(0.5, 1).setFlipX(true).setDepth(15);
+                this.regica = UI.act(UI.actor(this, 'p_regica', px, bottom).setFlipX(true).setDepth(15), 'wave', Figures.WAVE_N, 8);
                 break;
         }
     }
@@ -141,6 +146,7 @@ class GameScene extends Phaser.Scene {
         if (kind === 'crow') e.body.setAllowGravity(false);
         e.body.enable = false;
         e.prevTop = e.body.top;
+        this.skins.enemy(e);
     }
 
     // ---- player -------------------------------------------------------------------------------
@@ -202,8 +208,7 @@ class GameScene extends Phaser.Scene {
         if (b.velocity.y > 950) b.setVelocityY(950);
 
         // the screen never scrolls back, so its left edge is a wall
-        const cam = this.cameras.main;
-        if (b.left < cam.scrollX) { p.x += cam.scrollX - b.left; if (b.velocity.x < 0) b.setVelocityX(0); }
+        if (b.left < this.viewLeft) { p.x += this.viewLeft - b.left; if (b.velocity.x < 0) b.setVelocityX(0); }
 
         if (p.size === 2 && c.pressed.run && this.fireballs.countActive(true) < 2) this.shoot();
 
@@ -236,6 +241,7 @@ class GameScene extends Phaser.Scene {
         this.fireballs.add(f);
         f.body.setCircle(9, 3, 4);
         f.body.setVelocity(p.facing * 560, 250);
+        this.skins.fire(f);
         p.throwUntil = this.clock + 150;
         Sound.play('fire');
     }
@@ -319,24 +325,22 @@ class GameScene extends Phaser.Scene {
         const tx = tile.x, ty = tile.y, key = tx + ',' + ty;
         this.bumping = this.bumping || {};
         this.bumping[key] = true;
-        tile.setVisible(false);
-        const img = this.add.image(tile.pixelX + T / 2, tile.pixelY + T / 2, this.tilesKey, tile.index).setDepth(11);
+        const img = this.view.lift(tx, ty).setDepth(11);
         this.tweens.add({ targets: img, y: img.y - 14, duration: 90, yoyo: true, onComplete: () => {
             img.destroy();
-            const t = this.layer.putTileAt(newIdx, tx, ty);
-            t.setVisible(true);
+            this.view.set(tx, ty, newIdx);
             delete this.bumping[key];
         } });
     }
 
     breakBrick(tile) {
         const cx = tile.pixelX + T / 2, cy = tile.pixelY + T / 2;
-        this.layer.removeTileAt(tile.x, tile.y);
+        this.view.set(tile.x, tile.y, null);
+        this.skins.dust(cx, cy, 5);
         Sound.play('break');
         this.addScore(50);
         for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 0], [1, 0]]) {
-            const d = this.add.image(cx + dx * 10, cy + dy * 10, 'debris').setDepth(21);
-            if (this.L.theme === 'castle' || this.L.theme === 'cellar') d.setTint(0xa08070);
+            const d = this.add.image(cx + dx * 10, cy + dy * 10, this.L.theme === 'castle' ? 'debris_stone' : 'debris').setScale(TS).setDepth(21);
             const vx = dx * 160, vy = dy ? -620 : -400;
             this.tweens.addCounter({ from: 0, to: 1, duration: 1200, onUpdate: tw => {
                 const t = tw.getValue() * 1.2;
@@ -356,7 +360,7 @@ class GameScene extends Phaser.Scene {
     }
 
     popCoin(tx, ty) {
-        const c = this.add.sprite(tx * T + T / 2, ty * T - T / 2, 'coin').play('spin').setDepth(9);
+        const c = this.add.sprite(tx * T + T / 2, ty * T - T / 2, 'p_coin').setScale(TS).play('spin').setDepth(9);
         this.addCoin();
         this.tweens.add({ targets: c, y: c.y - 110, duration: 260, ease: 'Quad.out', yoyo: true, hold: 0, onComplete: () => {
             this.popup('200', c.x, c.y - 20);
@@ -373,6 +377,7 @@ class GameScene extends Phaser.Scene {
 
     takeCoin(c) {
         if (!c.active) return;
+        this.skins.burst('star', c.x, c.y, 5, { speed: 110, life: 0.36, size: 0.5, spin: 240 });
         c.destroy();
         this.addCoin();
         this.addScore(200, null, null, true);
@@ -390,6 +395,7 @@ class GameScene extends Phaser.Scene {
         it.body.setSize(36, 40, false); it.body.setOffset(6, 8);
         it.kind = kind; it.emerging = true; it.dir = 1;
         it.body.enable = false;
+        this.skins.item(it);
         Sound.play('item');
         this.tweens.add({ targets: it, y: ty * T, duration: 700, onComplete: () => {
             if (!it.active) return;
@@ -403,6 +409,7 @@ class GameScene extends Phaser.Scene {
     collect(it) {
         if (it.emerging || !it.active || this.mode !== 'play') return;
         const p = this.player, kind = it.kind;
+        this.skins.burst('star', it.x, it.y - 24, 9, { speed: 170, life: 0.5, size: 0.7, spin: 260 });
         it.destroy();
         this.addScore(1000, p.x, p.y - (p.size ? 100 : 50));
         if (kind === 'kobasica') { if (p.size === 0) this.grow(1); else Sound.play('power'); }
@@ -434,6 +441,7 @@ class GameScene extends Phaser.Scene {
         const pts = STOMP_SCORES[Math.min(this.combo, STOMP_SCORES.length - 1)];
         this.combo++;
         Sound.play('stomp');
+        this.skins.stomped(e);
         if (e.kind === 'snail') {
             if (e.state === 'shell') { this.kickShell(e, p.x < e.x ? 1 : -1); return; }
             e.state = 'shell'; e.shellT = this.clock;
@@ -490,14 +498,14 @@ class GameScene extends Phaser.Scene {
     }
 
     updateEnemies(s) {
-        const cam = this.cameras.main, now = this.clock;
+        const left = this.viewLeft, now = this.clock;
         for (const e of this.enemies.getChildren().slice()) {
             if (e.dead) continue;
             if (!e.awake) {
-                if (e.x < cam.scrollX + VW + 90) { e.awake = true; e.body.enable = true; }
+                if (e.x < left + VW + 90) { e.awake = true; e.body.enable = true; }
                 else continue;
             }
-            if (e.y > VH + 140 || e.x < cam.scrollX - 600) { e.destroy(); continue; }
+            if (e.y > VH + 140 || e.x < left - 600) { e.destroy(); continue; }
             const b = e.body;
             if (e.kind === 'crow') {
                 e.t += s;
@@ -533,16 +541,14 @@ class GameScene extends Phaser.Scene {
     }
 
     shellWall(e) {
-        const cam = this.cameras.main;
-        if (e.x > cam.scrollX && e.x < cam.scrollX + VW) Sound.play('bump');
+        if (e.x > this.viewLeft && e.x < this.viewLeft + VW) Sound.play('bump');
     }
 
     // ---- items, fire, platforms, firebars -----------------------------------------------------
     updateItems(s) {
-        const cam = this.cameras.main;
         for (const it of this.items.getChildren().slice()) {
             if (it.emerging) continue;
-            if (it.y > VH + 100 || it.x < cam.scrollX - 200) { it.destroy(); continue; }
+            if (it.y > VH + 100 || it.x < this.viewLeft - 200) { it.destroy(); continue; }
             const b = it.body;
             if (b.blocked.left) it.dir = 1; else if (b.blocked.right) it.dir = -1;
             if (it.kind === 'kobasica') b.setVelocityX(it.dir * 130);
@@ -555,21 +561,22 @@ class GameScene extends Phaser.Scene {
     }
 
     updateFireballs() {
-        const cam = this.cameras.main;
+        const left = this.viewLeft;
         for (const f of this.fireballs.getChildren().slice()) {
             const b = f.body;
             f.angle += 24;
             if (b.blocked.down) b.setVelocityY(-420);
-            if (b.blocked.left || b.blocked.right || f.x < cam.scrollX - 40 || f.x > cam.scrollX + VW + 40 || f.y > VH + 40) this.poof(f);
+            if (b.blocked.left || b.blocked.right || f.x < left - 40 || f.x > left + VW + 40 || f.y > VH + 40) this.poof(f);
         }
-        for (const h of this.hazards.getChildren().slice()) if (h.x < cam.scrollX - 120 || h.x > cam.scrollX + VW + 120) h.destroy();
+        for (const h of this.hazards.getChildren().slice()) if (h.x < left - 120 || h.x > left + VW + 120) h.destroy();
     }
 
     poof(f) {
         const x = f.x, y = f.y;
         f.destroy();
-        const b = this.add.image(x, y, 'ember').setDepth(21);
-        this.tweens.add({ targets: b, scale: 2.2, alpha: 0, duration: 200, onComplete: () => b.destroy() });
+        const b = this.add.image(x, y, 'ember').setScale(TS).setDepth(21);
+        this.skins.burst('spark', x, y, 6, { speed: 150, life: 0.4, size: 1.2 });
+        this.tweens.add({ targets: b, scale: 2.2 * TS, alpha: 0, duration: 200, onComplete: () => b.destroy() });
     }
 
     fireHit(f, e) {
@@ -591,10 +598,10 @@ class GameScene extends Phaser.Scene {
     }
 
     updateFirebars(s) {
-        const b = this.player.body, cam = this.cameras.main;
+        const b = this.player.body, left = this.viewLeft;
         for (const fb of this.firebars) {
             fb.a += fb.speed * s;
-            if (fb.cx < cam.scrollX - 400 || fb.cx > cam.scrollX + VW + 400) continue;
+            if (fb.cx < left - 400 || fb.cx > left + VW + 400) continue;
             fb.parts.forEach((part, i) => {
                 part.setPosition(fb.cx + Math.cos(fb.a) * i * 16, fb.cy + Math.sin(fb.a) * i * 16);
                 if (this.mode !== 'play' || this.player.dead) return;
@@ -609,10 +616,10 @@ class GameScene extends Phaser.Scene {
         const B = this.boss;
         if (!B || !B.active) return;
         if (B.dead) { if (B.y > VH + 200) B.destroy(); return; }
-        const now = this.clock, cam = this.cameras.main;
+        const now = this.clock;
         if (B.y > VH + 100) { B.dead = true; return; }
         if (!B.awake) {
-            if (B.x < cam.scrollX + VW - 40) { B.awake = true; B.nextFire = now + 1200; B.nextJump = now + 2500; }
+            if (B.x < this.viewLeft + VW - 40) { B.awake = true; B.nextFire = now + 1200; B.nextJump = now + 2500; }
             else return;
         }
         const onG = B.body.blocked.down;
@@ -633,6 +640,7 @@ class GameScene extends Phaser.Scene {
             this.hazards.add(f);
             f.body.setSize(56, 16, false); f.body.setOffset(8, 7);
             f.body.setVelocityX(facingLeft ? -270 : 270);
+            this.skins.fire(f, true);
             B.nextFire = now + 1700 + Math.random() * 1300;
             B.throwUntil = now + 380;
             Sound.play('bossfire');
@@ -704,7 +712,7 @@ class GameScene extends Phaser.Scene {
             const t = this.layer.getTileAt(x, 11);
             if (t && t.index === TILE.BRIDGE) tiles.push(x);
         }
-        tiles.forEach((x, i) => this.time.delayedCall(80 + i * 70, () => { this.layer.removeTileAt(x, 11); Sound.play('bridge'); }));
+        tiles.forEach((x, i) => this.time.delayedCall(80 + i * 70, () => { this.view.set(x, 11, null); this.skins.dust((x + 0.5) * T, 11 * T + 16, 3); Sound.play('bridge'); }));
         const endT = 80 + tiles.length * 70;
         this.time.delayedCall(endT + 200, () => {
             const B = this.boss;
@@ -739,27 +747,16 @@ class GameScene extends Phaser.Scene {
                 } else {
                     this.phase = 'talk';
                     p.setFrame('stand');
-                    this.regica.setFrame('happy');
-                    this.speech('Dudek, moj junače!\nHvala ti kaj si me spasil!', this.regica.x, this.regica.y - 120);
+                    UI.act(this.regica, 'cheer', Figures.WAVE_N, 9);
+                    UI.speech(this, 'Dudek, moj junače!\nHvala ti kaj si me spasil!', this.regica.x, this.regica.y - 112);
                     this.time.addEvent({ delay: 400, repeat: 8, callback: () => {
-                        const h = this.add.image((p.x + this.regica.x) / 2, p.y - 90, 'heart_small').setDepth(30);
+                        const h = this.add.image((p.x + this.regica.x) / 2, p.y - 90, 'heart_small').setScale(TS).setDepth(30);
                         this.tweens.add({ targets: h, y: h.y - 120, x: h.x + Phaser.Math.Between(-40, 40), alpha: 0, duration: 1600, onComplete: () => h.destroy() });
                     } });
                     this.time.delayedCall(3500, () => this.countBonus(() => this.scene.start('Ending')));
                 }
             }
         }
-    }
-
-    speech(text, x, y) {
-        const t = this.add.text(x, y, text, txt(24, '#cc2028', '#f8f2e2', 2)).setOrigin(0.5, 1).setDepth(41);
-        const g = this.add.graphics().setDepth(40);
-        const w = t.width + 30, h = t.height + 20;
-        const left = Math.min(x - w / 2, this.cameras.main.scrollX + VW - w - 10);
-        t.x = left + w / 2;
-        g.fillStyle(0xf8f2e2, 1).lineStyle(4, 0x2a1a14, 1);
-        g.fillRoundedRect(left, y - h + 10, w, h, 14).strokeRoundedRect(left, y - h + 10, w, h, 14);
-        g.fillTriangle(x - 10, y + 8, x + 10, y + 8, x + 4, y + 30).lineBetween(x - 10, y + 10, x + 4, y + 30).lineBetween(x + 10, y + 10, x + 4, y + 30);
     }
 
     countBonus(next) {
@@ -783,22 +780,14 @@ class GameScene extends Phaser.Scene {
 
     // ---- HUD and scoring ----------------------------------------------------------------------
     makeHud() {
-        const st = txt(26);
-        const add = (x, s, ax = 0) => this.add.text(x, 10, s, st).setOrigin(ax, 0).setScrollFactor(0).setDepth(100).setLineSpacing(-4);
-        this.hudScore = add(40, '');
-        this.add.sprite(330, 58, 'coin', 'c0').setScrollFactor(0).setDepth(100).setScale(0.62).play('spin');
-        this.hudCoins = add(348, '');
-        this.hudWorld = add(560, 'SVIJET\n ' + this.L.world);
-        this.hudTime = add(VW - 40, '', 1);
-        this.pauseText = this.add.text(VW / 2, VH / 2, 'PAUZA', txt(64, '#f2b62a')).setOrigin(0.5).setScrollFactor(0).setDepth(120).setVisible(false);
+        this.hud = new UI.Hud(this, this.L.world);
+        this.pauseText = [this.add.rectangle(0, 0, VW, VH, 0x1a1210, 0.45).setOrigin(0).setScrollFactor(0).setDepth(119), UI.board(this, VW / 2, VH / 2, 420, 190, 120), UI.ink(this, VW / 2, VH / 2, 'PAUZA', 64, UI.RED).setDepth(121)];
+        for (const o of this.pauseText) o.setVisible(false);
+        UI.pic(this, 'lak', VW / 2, VH / 2, 90);
         this.updateHud();
     }
 
-    updateHud() {
-        this.hudScore.setText('DUDEK\n' + String(this.st.score).padStart(6, '0'));
-        this.hudCoins.setText('\n×' + String(this.st.coins).padStart(2, '0'));
-        this.hudTime.setText('VRIJEME\n' + String(Math.max(0, this.timeLeft)).padStart(3, ' '));
-    }
+    updateHud() { this.hud.show(this.st, this.timeLeft); }
 
     addScore(v, x, y, silent) {
         this.st.score += v;
@@ -806,13 +795,13 @@ class GameScene extends Phaser.Scene {
     }
 
     popup(s, x, y, color = '#ffffff') {
-        const t = this.add.text(x, y, s, txt(22, color, '#2a1a14', 5)).setOrigin(0.5).setDepth(60);
+        const t = this.add.text(x, y, s, txt(21, color)).setOrigin(0.5).setDepth(60);
         this.tweens.add({ targets: t, y: y - 60, alpha: 0, duration: 900, delay: 200, onComplete: () => t.destroy() });
     }
 
     togglePause() {
         this.paused = !this.paused;
-        this.pauseText.setVisible(this.paused);
+        for (const o of this.pauseText) o.setVisible(this.paused);
         if (this.paused) {
             this.physics.pause(); this.tweens.pauseAll(); this.time.paused = true;
             Sound.stopMusic(); Sound.play('pause');
@@ -836,9 +825,19 @@ class GameScene extends Phaser.Scene {
 
     followCamera() {
         if (this.paused || this.player.dead) return;
+        const at = this.player.x - VW * 0.42, end = this.worldW - VW;
+        this.viewLeft = Math.max(this.viewLeft, Phaser.Math.Clamp(Math.round(at), 0, end));
+        // what is seen moves in canvas pixels, finer than whole units
         const cam = this.cameras.main;
-        const target = Phaser.Math.Clamp(Math.round(this.player.x - VW * 0.42), 0, this.worldW - VW);
-        if (target > cam.scrollX) cam.scrollX = target;
+        cam.scrollX = Math.max(cam.scrollX, Phaser.Math.Clamp(Math.round(at * RES) / RES, 0, end));
+    }
+
+    afterPhysics(time, delta) {
+        this.followCamera();
+        this.skins.update(delta);
+        if (this.paused) return;
+        this.world.update(delta / 1000, this.cameras.main.scrollX);
+        this.view.update(this.world.time, this.cameras.main.scrollX);
     }
 
     update(time, delta) {

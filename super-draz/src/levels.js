@@ -54,13 +54,14 @@ class LevelBuilder {
     add(type, x, y = GROUND - 1, extra = {}) { this.objects.push({ type, x, y, ...extra }); return this; }
     // decorations stand on the ground wherever there is open grass
     decorate(seed, kinds, every = 9) {
-        const rnd = Art.rng(seed);
+        let s = seed; // where each plant stands depends on this very generator
+        const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
         for (let x = 4; x < this.w - 12; x += every + Math.floor(rnd() * 6)) {
             const kind = kinds[Math.floor(rnd() * kinds.length)];
             const wTiles = { plot: 3, grm: 2, plast: 2 }[kind] || 1;
             let ok = true;
             for (let i = 0; i < wTiles; i++) if (this.get(x + i, GROUND) !== TILE.TOP || this.get(x + i, GROUND - 1) !== -1) ok = false;
-            if (ok) this.objects.push({ type: 'decor', kind, x, y: GROUND - 1 });
+            if (ok) this.objects.push({ type: 'decor', kind, x, y: GROUND - 1, w: wTiles });
         }
         return this;
     }
