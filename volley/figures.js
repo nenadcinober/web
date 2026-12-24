@@ -160,15 +160,15 @@ const Figures = (() => {
             return down;
         }
         pose(x, y, vy, bx, by, mood) {
-            const h = GROUND - y, sy = 1 + Phaser.Math.Clamp(-vy * 0.012, -0.12, 0.18) + this.squash, sx = 1 - (sy - 1) * 0.6;
+            const h = GROUND - y, up = h > 1, sy = 1 + Phaser.Math.Clamp(-vy * 0.012, -0.12, 0.18) + this.squash, sx = 1 - (sy - 1) * 0.6;
             this.shadow.setPosition(x, GROUND + 9).setScale(TS * (1 - h / 700), TS).setAlpha(1 - h / 420);
             this.all.setPosition(x, y).setScale(sx * this.dir, sy);
-            const face = mood || (h > 0 ? 'skok' : this.blink < 0 ? 'zmir' : 'mirno');
+            const face = mood || (up ? 'skok' : this.blink < 0 ? 'zmir' : 'mirno');
             this.body.setFrame(face);
             this.tail.rotation = this.wind + this.lift * (this.i ? 1 : 0.6);
             this.feet.forEach((f, k) => {
                 const s = Math.sin(this.walk + k * Math.PI);
-                if (h > 0) { f.y = 17; f.rotation = 0.35 + vy * 0.02 * (k ? 1 : -1); } else { f.y = 11 - Math.max(0, s) * 5; f.rotation = 0; }
+                if (up) { f.y = 17; f.rotation = 0.35 + vy * 0.02 * (k ? 1 : -1); } else { f.y = 11 - Math.max(0, s) * 5; f.rotation = 0; }
             });
             const open = face !== 'zmir' && face !== 'veselo';
             this.L.eyes.forEach(([ex, ey, r], k) => {
@@ -188,13 +188,13 @@ const Figures = (() => {
             this.pic = pic('lopta').setDepth(6); this.sheen = pic('sjaj').setDepth(6);
             this.was = [];
         }
-        tick(b) { this.was.unshift([b.x, b.y]); this.was.length = Math.min(this.was.length, 7); }
-        pose(x, y, spin, speed) {
+        tick(b) { this.was.unshift([b.x, b.y]); this.was.length = Math.min(this.was.length, 8); }
+        pose(x, y, spin, speed, t) { // t: how far it is from the step before to the last one
             const h = Math.max(0, GROUND - BR - y);
             this.shadow.setPosition(x, GROUND + 9).setScale(TS * 0.55 * Math.max(0.4, 1 - h / 800), TS * 0.8).setAlpha(Math.max(0.3, 1 - h / 700));
             this.pic.setPosition(x, y).setRotation(spin); this.sheen.setPosition(x, y);
             this.trail.forEach((o, i) => {
-                const q = this.was[(i + 1) * 2];
+                const n = (i + 1) * 2, a = this.was[n + 1], b = this.was[n], q = a && [Brush.mix(a[0], b[0], t), Brush.mix(a[1], b[1], t)];
                 o.setVisible(!!q && speed > 12.5 && Math.hypot(q[0] - x, q[1] - y) < 130);
                 if (q) o.setPosition(q[0], q[1]).setRotation(spin);
             });

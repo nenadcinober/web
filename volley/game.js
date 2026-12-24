@@ -81,6 +81,8 @@ class GameScene extends Phaser.Scene {
     this.lastSent = '';
     this.lastRecv = performance.now();
     this.off = [0, 0, 0, 0, 0, 0];
+    this.from = this.positions();           // where things were one step ago
+    this.spin = 0;
     this.ended = false;
     this.ai = this.mode === 'demo' ? [new Ai('normal'), new Ai('normal')] : [null, new Ai(this.level)];
 
@@ -154,6 +156,7 @@ class GameScene extends Phaser.Scene {
     this.positions().forEach((v, k) => {
       const diff = before[k] - v;
       this.off[k] = Math.abs(diff) < 120 ? this.off[k] + diff : 0;
+      this.from[k] -= diff;                 // the step before moves along, or the shift would show twice
     });
   }
 
@@ -192,6 +195,8 @@ class GameScene extends Phaser.Scene {
 
   step() {
     const s = this.sim;
+    this.from = this.positions();
+    this.spin = s.ball.spin;
     let inp, humanJump = false;
     switch (this.mode) {
       case 'demo': inp = [this.ai[0].input(s, 0), this.ai[1].input(s, 1)]; break;
@@ -268,16 +273,17 @@ class GameScene extends Phaser.Scene {
     }
   }
 
+  // The match moves in steps of its own, which never fall quite in time with the screen. Drawing
+  // the last step as it is would make things stop and jump, so draw them on the way to it.
   draw() {
-    const s = this.sim, o = this.off;
+    const s = this.sim, o = this.off, t = this.acc / STEP_MS;
     for (let k = 0; k < 6; k++) o[k] *= 0.8;
-    const bx = s.ball.x + o[0], by = s.ball.y + o[1];
+    const [bx, by, ...at] = this.positions().map((v, k) => Phaser.Math.Linear(this.from[k], v, t) + o[k]);
     const done = s.state === 'over' ? s.winner : s.state === 'point' ? s.server : -1;
     this.players.forEach((v, i) => {
-      const p = s.p[i];
-      v.pose(p.x + o[2 + i * 2], p.y + o[3 + i * 2], p.vy, bx, by, done < 0 ? null : done === i ? 'veselo' : 'tuzno');
+      v.pose(at[i * 2], at[i * 2 + 1], s.p[i].vy, bx, by, done < 0 ? null : done === i ? 'veselo' : 'tuzno');
     });
-    this.ball.pose(bx, by, s.ball.spin, Math.hypot(s.ball.vx, s.ball.vy));
+    this.ball.pose(bx, by, Phaser.Math.Linear(this.spin, s.ball.spin, t), Math.hypot(s.ball.vx, s.ball.vy), t);
 
     if (this.mode === 'demo') return;
     this.hud.show(s.score, s.side, s.state === 'play' ? s.touches : 0);
