@@ -184,9 +184,9 @@ class Sim {
 // it keeps; sloppy: random noise on how it rates each spot, so it sometimes picks a worse shot;
 // speed: share of steps it actually moves on; sharp: aim where the opponent can't get to in time.
 const AI_LEVELS = {
-  easy:   { label: 'EASY', think: 14, err: 3, sloppy: 650, speed: 0.7, sharp: false },
-  normal: { label: 'NORMAL', think: 1, err: 0.5, sloppy: 0, speed: 1, sharp: false },
-  hard:   { label: 'HARD', think: 1, err: 0, sloppy: 0, speed: 1, sharp: true },
+  easy:   { label: 'LAKO', think: 14, err: 3, sloppy: 650, speed: 0.7, sharp: false },
+  normal: { label: 'SREDNJE', think: 1, err: 0.5, sloppy: 0, speed: 1, sharp: false },
+  hard:   { label: 'TEŠKO', think: 1, err: 0, sloppy: 0, speed: 1, sharp: true },
 };
 
 class Ai {

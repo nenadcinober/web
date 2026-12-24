@@ -1,7 +1,5 @@
 'use strict';
 
-const COLORS = [0xe8453c, 0x2f7de1];
-const FONT = '"Trebuchet MS", Verdana, sans-serif';
 const STEP_MS = 1000 / 60;
 
 const Sfx = {
@@ -28,89 +26,42 @@ const Sfx = {
   },
 };
 
-function makeTextures(scene) {
-  const g = scene.make.graphics({ add: false });
-
-  // beach ball: six alternating panels with a white cap
-  const panels = [0xffffff, 0xf7c21a, 0xffffff, 0xe8453c, 0xffffff, 0x2f7de1];
-  const c = BR + 2;
-  panels.forEach((col, i) => {
-    g.fillStyle(col);
-    g.slice(c, c, BR, i * Math.PI / 3, (i + 1) * Math.PI / 3, false);
-    g.fillPath();
-  });
-  g.fillStyle(0xffffff); g.fillCircle(c, c, BR * 0.28);
-  g.lineStyle(2, 0x1d2b3a); g.strokeCircle(c, c, BR);
-  g.fillStyle(0xffffff, 0.45); g.fillEllipse(c - 8, c - 9, 12, 7);
-  g.generateTexture('ball', c * 2, c * 2);
-  g.clear();
-
-  // blobs: half-circles with a shine
-  COLORS.forEach((col, i) => {
-    const o = R + 3;
-    g.fillStyle(col);
-    g.slice(o, o, R, Math.PI, 0, false);
-    g.fillPath();
-    g.lineStyle(3, 0x1d2b3a);
-    g.beginPath(); g.arc(o, o, R, Math.PI, 0, false); g.closePath(); g.strokePath();
-    g.fillStyle(0xffffff, 0.35);
-    g.fillEllipse(i === 0 ? o - 18 : o + 18, o - R * 0.62, 26, 12);
-    g.generateTexture('blob' + i, o * 2, o + 3);
-    g.clear();
-  });
-
-  g.fillStyle(0xffffff, 0.9);
-  [[40, 40, 34], [80, 30, 40], [120, 42, 30], [70, 52, 36]].forEach(([x, y, r]) => g.fillCircle(x, y, r));
-  g.generateTexture('cloud', 160, 90);
-  g.destroy();
-}
-
-function drawBeach(scene) {
-  const g = scene.add.graphics();
-  g.fillGradientStyle(0x2f8fe8, 0x2f8fe8, 0xbfe6ff, 0xbfe6ff, 1);
-  g.fillRect(0, 0, W, GROUND - 70);
-  g.fillStyle(0xfff3a0, 0.35); g.fillCircle(840, 120, 92);
-  g.fillStyle(0xffe55c); g.fillCircle(840, 120, 62);
-  g.fillGradientStyle(0x1c6fb8, 0x1c6fb8, 0x46b6e0, 0x46b6e0, 1);
-  g.fillRect(0, GROUND - 70, W, 70);
-  g.lineStyle(3, 0xffffff, 0.5);
-  for (let x = -20; x < W; x += 90) {
-    g.beginPath(); g.arc(x + 45, GROUND - 6, 28, Math.PI * 1.15, Math.PI * 1.85); g.strokePath();
-  }
-  g.fillStyle(0xf3d58a); g.fillRect(0, GROUND, W, H - GROUND);
-  g.fillStyle(0xe7c06c); g.fillRect(0, GROUND, W, 5);
-  for (let i = 0; i < 160; i++) {
-    g.fillStyle(i % 2 ? 0xe2b862 : 0xfbe4a6);
-    g.fillCircle((i * 97) % W, GROUND + 12 + ((i * 53) % (H - GROUND - 16)), 2);
-  }
-  const clouds = [[120, 90, 1], [470, 60, 0.7], [700, 190, 0.8], [300, 220, 0.55]].map(([x, y, s]) =>
-    scene.add.image(x, y, 'cloud').setScale(s).setAlpha(0.85));
-
-  // net: a post with a rounded top
-  const n = scene.add.graphics().setDepth(3);
-  n.fillStyle(0x1d2b3a); n.fillRoundedRect(NET_X - NET_HALF - 2, NET_TOP - NET_HALF - 2, NET_HALF * 2 + 4, GROUND - NET_TOP + NET_HALF + 4, NET_HALF + 2);
-  n.fillStyle(0xf4f4f4); n.fillRoundedRect(NET_X - NET_HALF, NET_TOP - NET_HALF, NET_HALF * 2, GROUND - NET_TOP + NET_HALF, NET_HALF);
-  n.fillStyle(0xe8453c);
-  for (let y = NET_TOP + 14; y < GROUND - 10; y += 34) n.fillRect(NET_X - NET_HALF, y, NET_HALF * 2, 12);
-  return clouds;
-}
-
 function readTouch(scene) {
   const t = { l: 0, r: 0, j: 0 };
   for (const p of scene.input.manager.pointers) {
     if (!p.isDown || !p.wasTouch) continue;
-    if (p.y < H - 220) continue;
-    if (p.x < 150) t.l = 1; else if (p.x < 300) t.r = 1; else if (p.x > W - 260) t.j = 1;
+    const x = p.x / RES, y = p.y / RES; // the canvas is RES times larger than the game
+    if (y < H - 220) continue;
+    if (x < 150) t.l = 1; else if (x < 300) t.r = 1; else if (x > W - 260) t.j = 1;
   }
   return t;
 }
 
+// Who plays on each side, and what is said when that side wins a point or the match.
+const DUDEK = { name: 'DUDEK', point: 'Poen za Dudeka!', win: 'Dudek je pobijedio!' };
+const REGICA = { name: 'REGICA', point: 'Poen za Regicu!', win: 'Regica je pobijedila!' };
+const ME = { name: 'TI', point: 'Tvoj poen!', win: 'Pobjeda!' };
+const RIVAL = { name: 'PROTIVNIK', point: 'Poen za protivnika!', win: 'Protivnik je pobijedio!' };
+const CPU = { name: 'RAČUNALO', point: 'Poen za računalo!', win: 'Računalo je pobijedilo!' };
+const SIDES = { demo: [DUDEK, REGICA], cpu: [ME, CPU], local: [DUDEK, REGICA], 'online-host': [ME, RIVAL], 'online-guest': [RIVAL, ME] };
+
 class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
   create() {
-    makeTextures(this);
-    this.scene.start('game', { mode: 'demo' });
-    this.scene.launch('menu');
+    UI.camera(this);
+    this.add.text(W / 2, H / 2, 'Slikam plažu…', { fontFamily: 'Georgia, serif', fontSize: '30px', color: '#fff6dc', resolution: RES }).setOrigin(0.5);
+    // The lettering is painted into pictures, so its font has to be here first; it comes in while
+    // the rest is painted. Without it (no network) the game goes on in a system one.
+    const face = '128px ' + FONT;
+    const font = Promise.all(['AZaz09', 'ČĆŽŠĐčćžšđ'].map(s => document.fonts.load(face, s))).catch(() => {});
+    this.time.delayedCall(30, () => {
+      Place.build(this); Figures.build(this);
+      Promise.race([font, new Promise(r => setTimeout(r, 2500))]).then(() => {
+        UI.build(this);
+        this.scene.start('game', { mode: 'demo' });
+        this.scene.launch('menu');
+      });
+    });
   }
 }
 
@@ -120,7 +71,8 @@ class GameScene extends Phaser.Scene {
   init(data) { this.mode = data.mode || 'demo'; this.level = data.level || 'normal'; }
 
   create() {
-    this.clouds = drawBeach(this);
+    UI.camera(this);
+    this.place = new Place.View(this);
     this.sim = new Sim();
     this.acc = 0;
     this.tick = 0;
@@ -132,45 +84,31 @@ class GameScene extends Phaser.Scene {
     this.ended = false;
     this.ai = this.mode === 'demo' ? [new Ai('normal'), new Ai('normal')] : [null, new Ai(this.level)];
 
-    this.fx = this.add.graphics().setDepth(2);
-    this.blobs = [0, 1].map(i => this.add.image(0, 0, 'blob' + i).setOrigin(0.5, (R + 3) / (R + 6)).setDepth(4));
-    this.eyes = this.add.graphics().setDepth(5);
-    this.ballImg = this.add.image(0, 0, 'ball').setDepth(6);
+    this.players = [0, 1].map(i => new Figures.Player(this, i));
+    this.ball = new Figures.Ball(this);
+    const spray = (key, o) => this.add.particles(0, 0, key, { emitting: false, ...o }).setDepth(5);
+    this.sand = spray('zrnce', { speed: { min: 60, max: 210 }, angle: { min: 200, max: 340 }, gravityY: 620, lifespan: 480, scale: { start: TS, end: TS * 0.4 } });
+    this.sparks = spray('iskra', { speed: { min: 60, max: 160 }, lifespan: 260, scale: { start: TS, end: 0 }, rotate: { min: 0, max: 90 } });
+    this.petals = spray('latica', {
+      x: { min: 0, max: W }, y: { min: -60, max: -10 }, speedX: { min: -40, max: 40 }, speedY: { min: 90, max: 200 }, lifespan: 5200,
+      rotate: { start: 0, end: 540 }, scale: TS, tint: [0xe63a30, 0xf6c42c, 0xfff6e4, 0x3a72cc, 0xf07ab0],
+    }).setDepth(8);
+    UI.pic(this, 'lak', W / 2, H / 2, 7).setScale(1);
 
-    const names = {
-      demo: ['', ''], cpu: ['YOU', 'CPU'], local: ['PLAYER 1', 'PLAYER 2'],
-      'online-host': ['YOU', 'RIVAL'], 'online-guest': ['RIVAL', 'YOU'],
-    }[this.mode];
-    this.names = names;
+    this.sides = SIDES[this.mode];
     const hud = this.mode !== 'demo';
-    const style = { fontFamily: FONT, fontSize: '72px', fontStyle: 'bold', color: '#ffffff', stroke: '#1d2b3a', strokeThickness: 8 };
-    this.scoreTxt = [
-      this.add.text(W * 0.25, 18, '0', style).setOrigin(0.5, 0).setDepth(10).setVisible(hud),
-      this.add.text(W * 0.75, 18, '0', style).setOrigin(0.5, 0).setDepth(10).setVisible(hud),
-    ];
-    const small = { fontFamily: FONT, fontSize: '22px', fontStyle: 'bold', color: '#ffffff', stroke: '#1d2b3a', strokeThickness: 5 };
-    const shown = this.mode === 'cpu' ? [names[0], names[1] + ' · ' + AI_LEVELS[this.level].label] : names;
-    shown.forEach((n, i) => this.add.text(W * (i ? 0.75 : 0.25), 104, n, small).setOrigin(0.5, 0).setDepth(10).setVisible(hud));
-    this.msg = this.add.text(W / 2, 250, '', { ...style, fontSize: '44px', align: 'center', strokeThickness: 7 })
-      .setOrigin(0.5).setDepth(10);
-    const help = {
-      cpu: 'Move: A / D or ← / →   Jump: W, ↑ or Space   Esc: menu',
-      local: 'Player 1: A / D, W to jump     Player 2: ← / →, ↑ to jump     Esc: menu',
-      'online-host': 'Move: A / D or ← / →   Jump: W, ↑ or Space   Esc: leave',
-      'online-guest': 'Move: A / D or ← / →   Jump: W, ↑ or Space   Esc: leave',
-    }[this.mode];
-    if (help) this.add.text(W / 2, H - 30, help, { ...small, fontSize: '18px', strokeThickness: 4 }).setOrigin(0.5).setDepth(10);
+    if (hud) this.hud = new UI.Hud(this, this.sides.map((s, i) => this.mode === 'cpu' && i ? s.name + ' · ' + AI_LEVELS[this.level].label : s.name));
+    const help = this.mode === 'local' ? 'Dudek: A / D, skok W      Regica: ← / →, skok ↑      Esc: izbornik'
+      : 'Kretanje: A / D ili ← / →      Skok: W, ↑ ili razmak      Esc: ' + (this.mode === 'cpu' ? 'izbornik' : 'izlaz');
+    const touch = this.sys.game.device.input.touch;
+    if (hud) UI.say(this, W / 2, H - 20, help, 16).setDepth(10);
 
     this.keys = this.input.keyboard.addKeys('A,D,W,LEFT,RIGHT,UP,SPACE,ENTER,ESC');
     if (hud) this.keys.ESC.on('down', () => this.toMenu());
 
-    if (hud && this.sys.game.device.input.touch) {
+    if (hud && touch) {
       this.input.addPointer(2);
-      const b = { fontFamily: FONT, fontSize: '40px', color: '#ffffff' };
-      [[75, '◀'], [225, '▶'], [W - 130, 'JUMP']].forEach(([x, label]) => {
-        this.add.circle(x, H - 110, 62, 0x000000, 0.18).setDepth(9);
-        this.add.text(x, H - 110, label, label === 'JUMP' ? { ...b, fontSize: '26px' } : b).setOrigin(0.5).setDepth(9).setAlpha(0.8);
-      });
+      [[75, 'tipkaL'], [225, 'tipkaR'], [W - 130, 'tipkaJ']].forEach(([x, key]) => UI.pic(this, key, x, H - 110, 9).setAlpha(0.55));
     }
 
     if (this.mode.startsWith('online')) {
@@ -178,7 +116,7 @@ class GameScene extends Phaser.Scene {
         data: d => this.onNet(d),
         close: () => this.opponentLeft(),
       };
-      if (this.mode === 'online-guest') this.msg.setText('Connected!');
+      if (this.mode === 'online-guest') this.hud.say('Spojeni ste!');
     }
     this.events.once('shutdown', () => { if (Net.h.data) Net.h = {}; });
   }
@@ -193,7 +131,7 @@ class GameScene extends Phaser.Scene {
     if (this.ended) return;
     this.ended = true;
     Net.leave();
-    this.msg.setText('Your opponent left the game');
+    this.hud.say('Protivnik je otišao');
     this.time.delayedCall(2500, () => this.toMenu());
   }
 
@@ -288,6 +226,7 @@ class GameScene extends Phaser.Scene {
         this.lastSent = key;
       }
     }
+    this.animate(s);
     s.events = [];
 
     if (auth && s.state === 'over' && s.timer < -60 && (humanJump || this.mode === 'demo')) {
@@ -304,71 +243,53 @@ class GameScene extends Phaser.Scene {
     this.acc += Math.min(delta, 100);
     while (this.acc >= STEP_MS) { this.step(); this.acc -= STEP_MS; }
     if (this.mode.startsWith('online') && !this.ended && performance.now() - this.lastRecv > 10000) this.opponentLeft();
-    for (const c of this.clouds) { c.x += 0.15 * c.scale; if (c.x > W + 100) c.x = -100; }
+    this.place.update(Math.min(delta, 100));
     this.draw();
   }
 
+  // what the pictures make of one step: sand thrown up, sparks off a hit, joy after a point
+  animate(s) {
+    const b = s.ball;
+    s.p.forEach((p, i) => { if (this.players[i].tick(p)) this.sand.emitParticleAt(p.x, GROUND + 8, 9); });
+    this.ball.tick(b);
+    if (s.events.includes('hit')) {
+      const p = s.p[s.side], k = R / (R + BR); // where the two circles touch
+      this.players[s.side].hit();
+      this.sparks.emitParticleAt(p.x + (b.x - p.x) * k, p.y + (b.y - p.y) * k, 5);
+    }
+    // the guest learns of a point from the host's state, not from an event, so watch the state
+    if (s.state !== this.lastState) {
+      if (s.state === 'point' || s.state === 'over') {
+        if (b.y > GROUND - BR - 40) this.sand.emitParticleAt(b.x, GROUND + 4, 14);
+        this.place.cheer();
+        if (s.state === 'over' && this.mode !== 'demo') this.petals.explode(90);
+      }
+      this.lastState = s.state;
+    }
+  }
+
   draw() {
-    const s = this.sim, o = this.off, g = this.fx, e = this.eyes;
+    const s = this.sim, o = this.off;
     for (let k = 0; k < 6; k++) o[k] *= 0.8;
     const bx = s.ball.x + o[0], by = s.ball.y + o[1];
-    g.clear(); e.clear();
-
-    for (let i = 0; i < 2; i++) {
-      const p = s.p[i], x = p.x + o[2 + i * 2], y = p.y + o[3 + i * 2];
-      const h = GROUND - y;
-      g.fillStyle(0x000000, 0.2 * (1 - h / 400));
-      g.fillEllipse(x, GROUND + 6, R * 2 * (1 - h / 700), 14);
-
-      const sy = 1 + Phaser.Math.Clamp(-p.vy * 0.012, -0.12, 0.18);
-      this.blobs[i].setPosition(x, y).setScale(1 - (sy - 1) * 0.6, sy);
-
-      // the eye sits on the side facing the net and watches the ball
-      const ex = x + (i === 0 ? 1 : -1) * R * 0.38, ey = y - R * 0.62 * sy;
-      const a = Math.atan2(by - ey, bx - ex);
-      e.fillStyle(0xffffff); e.fillCircle(ex, ey, 12);
-      e.lineStyle(2, 0x1d2b3a); e.strokeCircle(ex, ey, 12);
-      e.fillStyle(0x1d2b3a); e.fillCircle(ex + Math.cos(a) * 5, ey + Math.sin(a) * 5, 5.5);
-    }
-
-    const bh = GROUND - BR - by;
-    g.fillStyle(0x000000, Math.max(0.05, 0.22 * (1 - bh / 600)));
-    g.fillEllipse(bx, GROUND + 6, BR * 2 * Math.max(0.4, 1 - bh / 800), 10);
-    this.ballImg.setPosition(bx, by).setRotation(s.ball.spin);
+    const done = s.state === 'over' ? s.winner : s.state === 'point' ? s.server : -1;
+    this.players.forEach((v, i) => {
+      const p = s.p[i];
+      v.pose(p.x + o[2 + i * 2], p.y + o[3 + i * 2], p.vy, bx, by, done < 0 ? null : done === i ? 'veselo' : 'tuzno');
+    });
+    this.ball.pose(bx, by, s.ball.spin, Math.hypot(s.ball.vx, s.ball.vy));
 
     if (this.mode === 'demo') return;
-
-    this.scoreTxt[0].setText(s.score[0]);
-    this.scoreTxt[1].setText(s.score[1]);
-    if (s.state === 'play' && s.touches > 0) {
-      const cx = W * (s.side ? 0.75 : 0.25);
-      for (let t = 0; t < MAX_TOUCHES; t++) {
-        g.fillStyle(t < s.touches ? 0xffffff : 0x000000, t < s.touches ? 0.95 : 0.2);
-        g.fillCircle(cx + (t - 1) * 22, 146, 7);
-      }
-    }
+    this.hud.show(s.score, s.side, s.state === 'play' ? s.touches : 0);
 
     if (this.ended) return;
-    let m = '';
-    if (s.state === 'ready' && s.score[0] + s.score[1] === 0) m = 'First to ' + WIN_SCORE + '!';
-    else if (s.state === 'point') m = this.names[s.server] + (this.names[s.server] === 'YOU' ? ' score!' : ' scores!');
-    else if (s.state === 'over') {
-      const who = this.names[s.winner];
-      m = (who === 'YOU' ? 'YOU WIN!' : who + ' WINS!') + '\n' + s.score[0] + ' : ' + s.score[1];
-      if (s.timer < -60) m += '\n\nJump for a rematch · Esc for menu';
-    }
-    if (this.msg.text !== m && !(m === '' && this.msg.text === 'Connected!' && this.tick < 90)) this.msg.setText(m);
+    if (s.state === 'over') {
+      this.hud.say(this.sides[s.winner].win, s.score[0] + ' : ' + s.score[1]
+        + (s.timer < -60 ? '\n\nSkoči za novu igru · Esc za izbornik' : ''), true);
+    } else if (s.state === 'point') this.hud.say(this.sides[s.server].point);
+    else if (s.state === 'ready' && s.score[0] + s.score[1] === 0) this.hud.say('Igra se do ' + WIN_SCORE + '!');
+    else if (this.mode !== 'online-guest' || this.tick >= 90) this.hud.say('');
   }
-}
-
-function button(scene, y, label, cb) {
-  const bg = scene.add.rectangle(W / 2, y, 560, 66, 0x1d2b3a, 0.82).setStrokeStyle(3, 0xffffff, 0.8)
-    .setInteractive({ useHandCursor: true });
-  const t = scene.add.text(W / 2, y, label, { fontFamily: FONT, fontSize: '28px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
-  bg.on('pointerover', () => bg.setFillStyle(0xe8453c, 0.95));
-  bg.on('pointerout', () => bg.setFillStyle(0x1d2b3a, 0.82));
-  bg.on('pointerup', cb);
-  return [bg, t];
 }
 
 function roomFromUrl() {
@@ -382,33 +303,28 @@ class MenuScene extends Phaser.Scene {
   constructor() { super('menu'); }
 
   create(data) {
-    this.add.rectangle(W / 2, H / 2, W, H, 0x0d2b4a, 0.35);
-    this.add.text(W / 2, 140, 'BUBBLE VOLLEY', {
-      fontFamily: FONT, fontSize: '96px', fontStyle: 'bold', color: '#ffe55c', stroke: '#1d2b3a', strokeThickness: 12,
-    }).setOrigin(0.5);
-    this.add.text(W / 2, 222, 'beach volleyball with blobs — like the 90s arcade classic', {
-      fontFamily: FONT, fontSize: '22px', color: '#ffffff', stroke: '#1d2b3a', strokeThickness: 5,
-    }).setOrigin(0.5);
+    UI.camera(this);
+    this.add.rectangle(W / 2, H / 2, W, H, 0x2a1210, 0.22);
+    UI.title(this, 124, 0.8);
+    UI.pic(this, 'vrpca', W / 2, 226);
+    UI.say(this, W / 2, 216, 'odbojka na Dravi', 28);
 
     const pick = data && data.pick;
     const opts = pick ? [
       ...Object.entries(AI_LEVELS).map(([k, lv], i) =>
-        [(i + 1) + '   ' + lv.label[0] + lv.label.slice(1).toLowerCase(), () => this.scene.start('game', { mode: 'cpu', level: k })]),
-      ['Esc   Back', () => this.scene.restart({})],
+        [(i + 1) + '   ' + lv.label, () => this.scene.start('game', { mode: 'cpu', level: k })]),
+      ['Esc   Natrag', () => this.scene.restart({})],
     ] : [
-      ['1   Play vs Computer', () => this.scene.restart({ pick: true })],
-      ['2   Online — random opponent', () => this.scene.start('lobby', { room: null })],
-      ['3   Online — private room', () => this.privateRoom()],
-      ['4   Two players, one keyboard', () => this.scene.start('game', { mode: 'local' })],
+      ['1   Protiv računala', () => this.scene.restart({ pick: true })],
+      ['2   Online — bilo tko', () => this.scene.start('lobby', { room: null })],
+      ['3   Online — s prijateljem', () => this.privateRoom()],
+      ['4   Dvoje za tipkovnicom', () => this.scene.start('game', { mode: 'local' })],
     ];
     opts.forEach(([label, cb], i) => {
-      button(this, 320 + i * 86, label, cb);
+      UI.button(this, 324 + i * 82, label, cb);
       this.input.keyboard.once('keydown-' + (pick && i === 3 ? 'ESC' : ['ONE', 'TWO', 'THREE', 'FOUR'][i]), cb);
     });
-    this.add.text(W / 2, 690, pick ? 'Choose how good the computer is'
-      : 'Three touches per side · first to 15, win by 2 · the scorer serves', {
-      fontFamily: FONT, fontSize: '20px', color: '#ffffff', stroke: '#1d2b3a', strokeThickness: 4,
-    }).setOrigin(0.5);
+    UI.say(this, W / 2, H - 28, pick ? 'Koliko dobro igra računalo?' : 'Tri dodira po strani · igra se do ' + WIN_SCORE + ', na dva razlike · servira tko osvoji poen', 18);
     if (pick) return;
 
     const room = roomFromUrl();
@@ -431,29 +347,27 @@ class LobbyScene extends Phaser.Scene {
   init(data) { this.room = data.room; }
 
   create() {
-    this.add.rectangle(W / 2, H / 2, W, H, 0x0d2b4a, 0.55);
-    this.add.rectangle(W / 2, H / 2, 760, 420, 0x1d2b3a, 0.92).setStrokeStyle(4, 0xffe55c);
-    const txt = { fontFamily: FONT, fontSize: '26px', color: '#ffffff', align: 'center', wordWrap: { width: 680 } };
-    this.add.text(W / 2, 220, this.room ? 'PRIVATE ROOM' : 'ONLINE MATCH', { ...txt, fontSize: '40px', fontStyle: 'bold', color: '#ffe55c' }).setOrigin(0.5);
-    this.status = this.add.text(W / 2, 330, '', txt).setOrigin(0.5);
+    UI.camera(this);
+    this.add.rectangle(W / 2, H / 2, W, H, 0x2a1210, 0.35);
+    UI.board(this, W / 2, H / 2, 800, 460);
+    UI.ink(this, W / 2, 222, this.room ? 'SOBA ZA DVOJE' : 'IGRA ONLINE', 40, UI.RED);
+    this.status = UI.ink(this, W / 2, 330, '', 24).setWordWrapWidth(660);
 
     if (this.room) {
       const link = location.origin + location.pathname + '?room=' + this.room;
-      const l = this.add.text(W / 2, 430, link, { ...txt, fontSize: '22px', color: '#8fd3ff' }).setOrigin(0.5)
-        .setInteractive({ useHandCursor: true });
-      const hint = this.add.text(W / 2, 470, 'Click the link to copy it and send it to a friend', { ...txt, fontSize: '18px', color: '#cccccc' }).setOrigin(0.5);
+      const l = UI.ink(this, W / 2, 430, link, 21, '#2458b0').setInteractive({ useHandCursor: true });
+      const hint = UI.ink(this, W / 2, 468, 'Klikni na poveznicu da je kopiraš i pošalji je prijatelju', 17);
       l.on('pointerup', () => {
-        if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => hint.setText('Copied!'), () => {});
+        if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => hint.setText('Kopirano!'), () => {});
       });
     }
-    const back = this.add.text(W / 2, 540, 'Esc — back to menu', { ...txt, fontSize: '20px', color: '#cccccc' }).setOrigin(0.5)
-      .setInteractive({ useHandCursor: true });
+    const back = UI.ink(this, W / 2, 548, 'Esc — natrag', 20).setInteractive({ useHandCursor: true });
     back.on('pointerup', () => this.cancel());
     this.input.keyboard.once('keydown-ESC', () => this.cancel());
 
     Net.h = {
       status: s => this.status.setText(s),
-      fail: s => this.status.setText(s + '\n\nYou can still play against the computer.'),
+      fail: s => this.status.setText(s + '\n\nI dalje možeš igrati protiv računala.'),
       ready: role => this.scene.start('game', { mode: 'online-' + role }),
     };
     Net.start(this.room);
@@ -470,9 +384,9 @@ class LobbyScene extends Phaser.Scene {
 window.game = new Phaser.Game({
   type: Phaser.AUTO,
   parent: 'game',
-  width: W,
-  height: H,
-  backgroundColor: '#0d3b66',
+  width: W * RES,
+  height: H * RES,
+  backgroundColor: '#1a1210',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
   scene: [BootScene, GameScene, MenuScene, LobbyScene],
 });

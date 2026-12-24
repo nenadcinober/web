@@ -30,11 +30,11 @@ const Net = {
 
   claim() {
     if (!this.active) return;
-    this.emit('status', 'Connecting to matchmaking…');
+    this.emit('status', 'Tražim protivnika…');
     const peer = this.peer = new Peer(this.lobbyId, { debug: 0 });
     peer.on('open', () => this.emit('status', this.room
-      ? 'Room is open — waiting for your friend…'
-      : 'Waiting for an opponent…\nOpen this page in another browser, or send it to a friend.'));
+      ? 'Soba je otvorena — čekamo prijatelja…'
+      : 'Čekamo protivnika…\nOtvori ovu stranicu u drugom pregledniku ili je pošalji prijatelju.'));
     peer.on('connection', c => {
       if (this.conn) {
         c.on('open', () => { c.send({ t: 'busy' }); setTimeout(() => c.close(), 300); });
@@ -58,7 +58,7 @@ const Net = {
 
   join() {
     if (!this.active) return;
-    this.emit('status', 'Found a waiting player — connecting…');
+    this.emit('status', 'Netko već čeka — spajam…');
     const peer = this.peer = new Peer({ debug: 0 });
     peer.on('open', () => {
       const c = peer.connect(this.lobbyId, { serialization: 'json', reliable: true });
@@ -117,7 +117,7 @@ const Net = {
 
   fail(e) {
     this.active = false;
-    this.emit('fail', 'Could not reach the matchmaking server (' + (e.type || e) + ').');
+    this.emit('fail', 'Poslužitelj za traženje protivnika ne odgovara (' + (e.type || e) + ').');
   },
 
   send(d) { if (this.conn && this.conn.open) this.conn.send(d); },
