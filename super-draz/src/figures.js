@@ -387,6 +387,56 @@ const Figures = (() => {
         x.restore();
     }
 
-    return { POSES, DUDEK, FIRE, CRNI, BUILDS, IDLE_N, WALK_N, AIR_N, CLIMB_N, WAVE_N, GOOSE_N, SNAIL_N, HEDGE_N, FLAP_N, airFrame,
+    const FROG_N = 4, BOAR_N = 6, SNAKE_N = 8;
+    // 48 x 48; i the breath of a sitting frog, or null in the middle of a leap
+    function frog(x, i) {
+        const leap = i === null, puff = leap ? 0 : Math.sin(i / FROG_N * TAU) * 1.6, SKIN = '#6cb83c';
+        const leg = pts => limb(x, pts, [7, 5.4, 4], '#58a032', 1.6), toes = (a, b) => { for (const d of [-0.5, 0, 0.5]) leaf(x, a, b, 7, 2.4, d + (leap ? 2.2 : 0), '#8ad458', 0.9); };
+        if (leap) { leg([[15, 32], [5, 40], [9, 49]]); toes(9, 49); leg([[34, 32], [42, 36], [47, 42]]); }
+        else { leg([[14, 38], [3, 37], [11, 45]]); toes(10, 45); }
+        solid(x, leap ? P('M7 36Q10 20 28 18Q42 18 42 28Q38 38 22 40Q9 42 7 36Z') : P('M5 42Q6 28 22 23Q40 19 43 31Q44 44 34 46L12 46Q5 46 5 42Z'), SKIN, 2, 3, 0.26, 0.4);
+        solid(x, P(`M27 ${leap ? 33 : 38}Q${36 + puff} ${leap ? 28 : 31} 43 ${leap ? 28 : 33}Q${44 + puff} ${leap ? 36 : 44} 34 ${leap ? 37 : 45}Q27 ${leap ? 38 : 45} 27 ${leap ? 33 : 38}Z`), '#e8f0a0', 1.3, 1.6);
+        if (!leap) { limb(x, [[32, 38], [34, 46]], [5, 4], '#58a032', 1.4); toes(33, 46); leg([[17, 38], [8, 34], [16, 45]]); toes(15, 45.6); }
+        for (const [a, b, r] of [[15, 31, 2.6], [22, 27, 2], [20, 35, 1.7], [28, 24.6, 1.6]]) oval(x, a, b, r, r * 0.8, '#3c8a2c', 0);
+        for (const a of [30, 38]) { solid(x, ovalPath(a, 19, 5.4, 5.4), SKIN, 1.7, 1.2); oval(x, a + 0.8, 18.8, 3.7, 3.9, '#ffe45a', 1); oval(x, a + 1.8, 19, 1.4, 2.7, INK, 0); }
+        line(x, [[26, 13.6], [34, 16.4]], 2, INK); line(x, [[43, 14], [36, 16.4]], 2, INK);
+        curve(x, 'M27 30Q36 33 44 28', 1.7, INK); glow(x, 28, 30, 3.4, 'rgba(236,90,70,0.6)', 'rgba(236,90,70,0)');
+    }
+    // 72 x 48; how: walk, paw (the near leg scrapes the ground), charge or dazed
+    function boar(x, i, how) {
+        const t = i / BOAR_N * TAU, s = Math.sin(t), HIDE = '#7a5038', low = how === 'paw' ? 3 : 0, runs = { walk: 1, charge: 1.5 }[how] || 0;
+        const step = (a, d, up, dark) => { limb(x, [[a, 32], [a + d * 0.5, 39], [a + d, 45 - up]], [8, 6, 4.6], dark ? '#4a2e22' : '#64402c', 1.5); solid(x, P(`M${a + d - 3.4} ${43 - up}h7.4l1.4 4.4h-9.6Z`), '#2c1c1c', 1.1, 0.7); };
+        const leg = (a, k, dark) => step(a, runs * k * s * 7, runs * Math.max(0, k * Math.cos(t)) * 4, dark);
+        leg(16, -1, true); leg(46, 1, true);
+        if (runs) x.translate(0, Math.abs(s) * 1.2);
+        curve(x, `M7 22Q0 ${18 + s * 2} 3 ${12 + s * 3}q-4 1 -3 4`, 4, INK); curve(x, `M7 22Q0 ${18 + s * 2} 3 ${12 + s * 3}q-4 1 -3 4`, 2, HIDE);
+        // the bristles along the back
+        for (let k = 0; k < 15; k++) { const q = 9 + k * 2.9, h = 15 - Math.sin((k + 1) / 15 * Math.PI) * 8.4; solid(x, polyPath([[q - 2.6, h + 5], [q - 3.4 - (how === 'charge' ? 3 : 0), h - 5 - (k % 2) * 2], [q + 2.6, h + 4]]), '#3c241c', 1, 0.6); }
+        solid(x, P('M5 24Q6 12 24 9Q42 5 52 14Q56 24 52 34Q40 41 20 38Q5 36 5 24Z'), HIDE, 2.1, 4, 0.3, 0.3);
+        for (const [a, b] of [[14, 20], [20, 28], [28, 18], [34, 27], [24, 34], [12, 29], [40, 33]]) curve(x, `M${a} ${b}q-4 0 -6 3`, 1.2, 'rgba(40,18,14,0.6)');
+        leg(21, 1); if (how === 'paw') step(41, 8 + s * 9, 1 + Math.max(0, s) * 3); else leg(41, -1);
+        x.save(); x.translate(0, low);
+        solid(x, P('M42 15Q50 9 58 15Q66 20 70 27Q72 33 67 35Q58 37 50 35Q41 28 42 15Z'), shade(HIDE, 1.08), 2, 3, 0.28, 0.34);
+        solid(x, P('M44 15Q40 5 47 3Q53 8 51 15Z'), '#5a3828', 1.6, 1.4); solid(x, ovalPath(68.6, 30.6, 3.6, 5, -0.2), '#e09a8a', 1.6, 1.2); for (const q of [-1.6, 1.6]) oval(x, 69 + q * 0.3, 30.4 + q, 0.8, 0.8, INK, 0);
+        solid(x, P('M58 34Q57 27 63 23Q61 30 63 34Z'), '#fff6e0', 1.3, 0.8);
+        if (how === 'dazed') { curve(x, 'M52.6 21a3 3 0 1 1 3 3a4.6 4.6 0 1 1 3.6 -5', 1.5, '#fff6d0'); for (let k = 0; k < 3; k++) { const a = t + k / 3 * TAU; flower(x, 54 + Math.cos(a) * 14, 2 + Math.sin(a) * 4, 3.4, '#ffdc48', '#e8801c'); } }
+        else { oval(x, 56, 20.4, 3, 3.2, '#fff6d0', 1); oval(x, 57, 20.8, 1.4, 1.7, '#b01a14', 0); line(x, [[50.6, 14.4], [59.6, 18.6]], 2.6, INK); }
+        if (how === 'charge') for (const [a, b] of [[73, 24], [75, 30]]) curve(x, `M${a} ${b}q5 -3 8 1`, 2, 'rgba(255,255,255,0.8)');
+        x.restore();
+    }
+    // 48 x 70, standing on its tail; the tongue is out for half of the time
+    function snake(x, i) {
+        const t = i / SNAKE_N * TAU, at = k => [24 + Math.sin(k * 4.4 + t) * 5.4 * (1 - k * 0.55), 78 - k * 60], pts = [...Array(13).keys()].map(k => at(k / 12)), GREEN = '#4a9c4a';
+        limb(x, pts, pts.map((p, k) => 15 - k * 0.32), GREEN, 2.2);
+        for (let k = 0; k < 12; k++) { const p = at(k / 12 + 0.03); solid(x, polyPath([[p[0] - 5.4, p[1]], [p[0], p[1] - 3.2], [p[0] + 5.4, p[1]], [p[0], p[1] + 3.2]]), k % 2 ? '#f6d23c' : '#e63a30', 0.9, 0.6); }
+        const h = at(1); x.translate(h[0] - 24, h[1] - 18);
+        if (i % 4 < 2) { line(x, [[38, 17], [46, 16]], 1.8, '#e02c26'); line(x, [[46, 16], [50, 13]], 1.4, '#e02c26'); line(x, [[46, 16], [50, 18.6]], 1.4, '#e02c26'); }
+        solid(x, P('M12 14Q12 3 24 3Q36 4 41 13Q42 20 34 22Q22 26 15 21Q12 18 12 14Z'), GREEN, 2.1, 2.6, 0.26, 0.4);
+        for (const a of [15, 20]) solid(x, ovalPath(a, 19, 3.6, 3, 0.4), '#ffd43a', 1.2, 0.8); // the mark of a grass snake
+        oval(x, 29, 10.6, 3.6, 3.9, '#fff6d0', 1.1); oval(x, 30.4, 10.8, 1.2, 2.8, INK, 0); line(x, [[23.6, 5.4], [33, 8.4]], 2.3, INK);
+        curve(x, 'M28 18.6Q36 19.6 41 14.6', 1.5, INK); solid(x, P('M35 18l1.6 4.6l2 -5.6Z'), '#fff', 0.9, 0.4);
+    }
+
+    return { FROG_N, BOAR_N, SNAKE_N, frog, boar, snake, POSES, DUDEK, FIRE, CRNI, BUILDS, IDLE_N, WALK_N, AIR_N, CLIMB_N, WAVE_N, GOOSE_N, SNAIL_N, HEDGE_N, FLAP_N, airFrame,
         person, regica, dudekHead, goose, gooseFlat, snail, snailShell, hedgehog, crow };
 })();

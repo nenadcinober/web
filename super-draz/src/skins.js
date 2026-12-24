@@ -87,6 +87,9 @@ class Skins {
             goose: () => e.frame.name === 'flat' ? 'flat' : walk('walk', Figures.GOOSE_N, 85),
             hedgehog: () => walk('walk', Figures.HEDGE_N, 90),
             crow: () => e.dead ? 'dead' : walk('fly', Figures.FLAP_N, 65),
+            frog: () => e.frame.name === 'walk2' ? 'leap' : walk('sit', Figures.FROG_N, 170),
+            boar: () => walk(e.state, Figures.BOAR_N, { walk: 100, paw: 60, charge: 45, dazed: 110 }[e.state]),
+            snake: () => walk('sway', Figures.SNAKE_N, 90),
             snail: () => e.dead || e.state === 'shell' ? (!e.dead && g.clock - e.shellT > 5800 ? 'peek' : 'shell') : e.state === 'slide' ? walk('spin', 6, 45) : walk('walk', Figures.SNAIL_N, 130),
         }[e.texture.key]);
     }

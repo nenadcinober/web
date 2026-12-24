@@ -130,6 +130,22 @@ const Sound = (() => {
                    D3 - A3 - | G2 - D3 - | A2 - E3 - | A2 - E3 - | G2 - D3 - | D3 - A3 - | A2 - E3 - | D3 - A2 - |`,
             drum: 'k - h h',
         },
+        vinogradi: {
+            bpm: 158, lead: 'square', leadVol: 0.06,
+            mel: `C5 - E5 G5 | A5 G5 E5 - | F5 - D5 F5 | E5 ~ C5 - | D5 - B4 D5 | F5 E5 D5 - | E5 C5 D5 B4 | C5 ~ - - |
+                  C5 - E5 G5 | A5 G5 E5 - | F5 G5 A5 F5 | G5 ~ E5 - | A5 F5 E5 D5 | G5 E5 D5 C5 | B4 D5 G4 B4 | C5 ~ - - |`,
+            bass: `C3 - G3 - | C3 - G3 - | F2 - C3 - | C3 - G3 - | G2 - D3 - | G2 - D3 - | G2 - D3 - | C3 - G3 - |
+                   C3 - G3 - | C3 - G3 - | F2 - C3 - | C3 - G3 - | F2 - C3 - | C3 - G3 - | G2 - D3 - | C3 - G2 - |`,
+            drum: 'k h k h',
+        },
+        suma: {
+            bpm: 124, lead: 'triangle', leadVol: 0.19,
+            mel: `A4 ~ ~ C5 | B4 ~ A4 ~ | E4 ~ ~ ~ | - - G4 A4 | F4 ~ ~ A4 | G4 ~ F4 ~ | E4 ~ ~ ~ | - - - - |
+                  A4 ~ ~ C5 | D5 ~ C5 ~ | E5 ~ ~ ~ | - - D5 C5 | B4 ~ G#4 ~ | E4 ~ B4 ~ | A4 ~ ~ ~ | - - - - |`,
+            bass: `A2 - E3 - | A2 - E3 - | A2 - E3 - | A2 - E3 - | D3 - A3 - | D3 - A3 - | E2 - B2 - | E2 - B2 - |
+                   A2 - E3 - | D3 - A3 - | A2 - E3 - | A2 - E3 - | E2 - B2 - | E2 - B2 - | A2 - E3 - | A2 - E2 - |`,
+            drum: 'k - h -',
+        },
         kula: {
             bpm: 168, lead: 'square', leadVol: 0.06,
             mel: `D4 F4 A4 G#4 | D4 F4 A4 G4 | D4 F4 A#4 A4 | D4 F4 A4 F4 | C#4 E4 G4 F4 | C#4 E4 A4 G4 | D4 F4 A4 D5 | C#5 A4 E4 C#4 |`,

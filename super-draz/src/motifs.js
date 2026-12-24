@@ -398,6 +398,23 @@ const Motifs = (() => {
         }
     }
 
+    // a vine on its stake, heavy with grapes, h tall
+    function vine(x, a, b, h, R) {
+        const k = h / 86; x.save(); x.translate(a, b); x.scale(k, k);
+        limb(x, [[7, 0], [7, -84]], [4, 3.4], '#b08a5a', 1.5); limb(x, [[-5, 0], [-2, -14], [5, -26], [2, -44]], [6, 5, 4, 3], '#6a4630', 1.6);
+        crown(x, [[-9, -44, 15, 14], [12, -48, 15, 15], [1, -64, 17, 14]], 46, 6, R, ['#2c5a24', '#44832e', '#6ca83a', '#a4c846', '#e0d860'], 1.8);
+        for (const [q, w] of [[-13, -36], [14, -38], [1, -52]]) { for (const [u, v] of [[-4, 0], [0, 0], [4, 0], [-2, 4.4], [2, 4.4], [0, 8.6]]) solid(x, ovalPath(q + u, w + v, 3, 3), '#7a3a9a', 0.9, 1, 0.3, 0.5); leaf(x, q + 1, w - 3, 9, 4, 0.4, '#8ac048', 0.9); }
+        x.restore();
+    }
+    // a fern; two sprays of tone, lit from the moon's or the sun's side
+    function fern(x, a, b, h, tone) {
+        for (let i = 0; i < 7; i++) {
+            const t = i / 6 * 2 - 1, l = h * (1 - Math.abs(t) * 0.3), end = [a + t * h * 0.62, b - l * (1 - Math.abs(t) * 0.45)], mid = [a + t * h * 0.22, b - l * 0.75];
+            curve(x, `M${a} ${b}Q${mid} ${end}`, 2.2, INK);
+            for (let k = 0.2; k < 1; k += 0.1) { const u = 1 - k, p = [u * u * a + 2 * u * k * mid[0] + k * k * end[0], u * u * b + 2 * u * k * mid[1] + k * k * end[1]]; for (const s of [-1, 1]) leaf(x, p[0], p[1], h * 0.2 * (1.15 - k), 2.6, t * 1.1 - Math.PI / 2 + s * 1.1, shade(i % 2 ? '#5aa04a' : '#3c8048', tone), 0.7); }
+        }
+    }
+
     // ---- things that stand about --------------------------------------------------------------------------
     function cross(x, a, b, s) {
         // a wayside crucifix under its little roof, with a jar of flowers
@@ -435,5 +452,5 @@ const Motifs = (() => {
     }
 
     return { GREENS, ROOF, pick, crown, poplar, fruitTree, lollipop, sunflower, tiles, wall, archPath, house, church, well, wattle, haystack, butterfly, swallow,
-        cloud, rays, sun, moon, ridge, under, crest, patchwork, woods, cottage, chapel, willow, corn, cross, hut, boat, ferry };
+        cloud, rays, sun, moon, ridge, under, crest, patchwork, woods, cottage, chapel, willow, corn, vine, fern, cross, hut, boat, ferry };
 })();

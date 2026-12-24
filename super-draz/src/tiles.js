@@ -10,27 +10,33 @@ const Tiles = (() => {
         river: { stone: false, soil: ['#a06a4c', '#74442f', '#4a2a28'], turf: ['#b8cc50', '#7a9c3c', '#45703a'], blades: ['#4a7a34', '#8aac40', '#648e38', '#d0d868'], bloom: ['#f8c0a0', '#f6d23c', '#e87a9a', '#fff0d0'],
             brick: ['#c85a40', '#b84a34', '#d47050', '#a43e30'], mortar: '#ecd0a8', hard: '#c8b0a4' },
         cellar: { stone: true, soil: ['#6e5444', '#4c382e', '#2e2220'], flag: ['#a88c70', '#947860', '#b89c7c'], brick: ['#a85a3e', '#944a34', '#b86a48', '#84402e'], mortar: '#5a4234', hard: '#a89480' },
+        vineyard: { stone: false, soil: ['#cc9a58', '#a06c3a', '#6c4428'], turf: ['#b4d850', '#7cae3c', '#4a8034'], blades: ['#4c8a30', '#9ac044', '#6ca038', '#d0e068'], bloom: ['#fbf4e2', '#f6b43c', '#c86ad0', '#ee5a4a'],
+            brick: ['#d8643c', '#c8502c', '#e07a4c', '#b8442a'], mortar: '#f0dcb0', hard: '#dcc8a0' },
+        forest: { stone: false, soil: ['#6e5048', '#4c3638', '#2e222c'], turf: ['#5cb07c', '#34805c', '#1e5448'], blades: ['#23644c', '#58a874', '#357e58', '#88d09a'], bloom: ['#e8f0ff', '#b8a0f0', '#ffd86a', '#8ad0f0'],
+            brick: ['#a4604a', '#8e4e40', '#b47256', '#7a4238'], mortar: '#c8b498', hard: '#a4a4b0', water: ['#c8ecf0', '#4a90a8', '#26587c', '#16305c'] },
         castle: { stone: true, soil: ['#565068', '#3a3450', '#221e34'], flag: ['#8a84a0', '#76708c', '#9c96b0'], brick: ['#7a6c8c', '#6a5c7c', '#8a7c9c', '#5c5070'], mortar: '#302a42', hard: '#9890ac' },
     };
+    const DRAVA = ['#ffd8a0', '#8a9cd8', '#4a6cb8', '#2c3f88']; // the river at sunset, from the crest down
     const RUN = 6;       // the ground repeats after this many cells
     const WAVES = 8;     // frames of water and lava
     const SHINE = 8;     // frames of the light running over a ? block
 
     // ---- painters, each in a cell of its own ------------------------------------------------------------
-    function soilStrip(x, th, W, seed) {
-        // RUN cells of earth, two deep and seamless at the ends
+    function soilStrip(x, th, W, seed, deep) {
+        // RUN cells of earth, two deep and seamless at the ends; deep: for the lower half alone, which
+        // is then stacked on itself, so nothing may cross its edges
         const R = rng(seed);
         x.fillStyle = grad(x, 0, 0, 0, T * 2, ...th.soil); x.fillRect(0, 0, W, T * 2);
         const wrapped = (a, r, draw) => { draw(a); if (a < r) draw(a + W); if (a > W - r) draw(a - W); };
         for (let i = 0; i < 46; i++) { // layers of clay, as long brush marks
-            const a = R() * W, b = 14 + R() * 82, l = 30 + R() * 60, c = R() < 0.5 ? 'rgba(255,220,160,0.13)' : 'rgba(40,14,20,0.16)', w = 2 + R() * 4, d = R() * 5 - 2.5;
+            const a = R() * W, b = deep ? T + 5 + R() * (T - 10) : 14 + R() * 82, l = 30 + R() * 60, c = R() < 0.5 ? 'rgba(255,220,160,0.13)' : 'rgba(40,14,20,0.16)', w = 2 + R() * 4, d = R() * 5 - 2.5;
             wrapped(a, 100, q => curve(x, `M${q} ${b}q${l / 2} ${d} ${l} 0`, w, c));
         }
         for (let i = 0; i < 17; i++) { // stones
-            const a = R() * W, b = 24 + R() * 66, r = 3 + R() * 5, c = pick(R, th.stone ? th.flag : ['#c8b49c', '#a8907c', '#dccab0']), t = R();
+            const a = R() * W, b = deep ? T + 10 + R() * (T - 20) : 24 + R() * 66, r = 3 + R() * 5, c = pick(R, th.stone ? th.flag : ['#c8b49c', '#a8907c', '#dccab0']), t = R();
             wrapped(a, 12, q => solid(x, ovalPath(q, b, r * 1.35, r, t), shade(c, 1 - b / 300), 1.3, 1.4));
         }
-        if (!th.stone) {
+        if (!th.stone && !deep) {
             for (let i = 0; i < 12; i++) { const a = R() * W, l = 8 + R() * 16, d = R() * 8 - 4; wrapped(a, 12, q => curve(x, `M${q} 14q${d} ${l * 0.5} ${d * 0.4} ${l}`, 1.4, 'rgba(240,214,160,0.5)')); }
             for (const [a, b] of [[58, 66], [214, 78]]) { // a worm at home
                 curve(x, `M${a} ${b}q5 -6 10 0t10 0`, 5, INK); curve(x, `M${a} ${b}q5 -6 10 0t10 0`, 2.8, '#ee9a94');
@@ -140,17 +146,17 @@ const Tiles = (() => {
         if (v === 3) curve(x, 'M20 6l5 9l-4 7l6 9', 1.5, 'rgba(20,10,26,0.7)');
     }
     // the surface of the river or of the embers; two cells to a wave, c 0 or 1, f the frame
-    function surface(x, c, f, lava) {
+    function surface(x, c, f, lava, [foam, mid, low] = DRAVA) {
         const ph = f / WAVES * TAU, y = q => 14 + Math.sin((q + c * T) / (T * 2) * TAU * 2 - ph) * 3 + Math.sin((q + c * T) / (T * 2) * TAU + ph) * 2, p = new Path2D();
         p.moveTo(-4, T + 4); for (let q = -4; q <= T + 4; q += 3) p.lineTo(q, y(q)); p.lineTo(T + 4, T + 4); p.closePath();
-        x.fillStyle = lava ? grad(x, 0, 8, 0, T, '#ffe25a', '#ff8a1c', '#e2401a') : grad(x, 0, 8, 0, T, '#ffd8a0', '#8a9cd8', '#4a6cb8'); x.fill(p);
+        x.fillStyle = lava ? grad(x, 0, 8, 0, T, '#ffe25a', '#ff8a1c', '#e2401a') : grad(x, 0, 8, 0, T, foam, mid, low); x.fill(p);
         const ridge = (d, w, col) => { x.beginPath(); for (let q = -4; q <= T + 4; q += 3) x.lineTo(q, y(q) + d); x.lineWidth = w; x.strokeStyle = col; x.stroke(); };
         ridge(4.4, 2.6, lava ? 'rgba(255,250,180,0.9)' : 'rgba(255,250,236,0.85)'); ridge(0, 2.2, lava ? '#7a1a08' : INK);
         for (const [a, b, l] of [[8, 28, 14], [28, 37, 16]]) curve(x, `M${a + Math.sin(ph + b) * 4} ${b}q${l / 2} ${lava ? 3 : -3} ${l} 0`, 2, lava ? 'rgba(255,230,90,0.7)' : 'rgba(255,240,220,0.5)');
         if (lava) { const b = f / WAVES; oval(x, 30, 32 - b * 14, 3 + b * 3, 3 + b * 2.4, b < 0.85 ? '#ffd23c' : null, 1.2, 'rgba(160,40,10,0.7)'); }
     }
-    function deep(x, c, f, lava) {
-        x.fillStyle = lava ? grad(x, 0, 0, 0, T, '#e2401a', '#a81e14') : grad(x, 0, 0, 0, T, '#4a6cb8', '#2c3f88'); x.fillRect(0, 0, T, T);
+    function deep(x, c, f, lava, [, , top, bed] = DRAVA) {
+        x.fillStyle = lava ? grad(x, 0, 0, 0, T, '#e2401a', '#a81e14') : grad(x, 0, 0, 0, T, top, bed); x.fillRect(0, 0, T, T);
         const ph = f / WAVES * TAU;
         for (const [a, b, l] of [[4, 10, 16], [24, 24, 18], [8, 38, 14]]) curve(x, `M${a + Math.sin(ph + b + c * 2) * 4} ${b}q${l / 2} -3 ${l} 0`, 2, lava ? 'rgba(255,170,50,0.55)' : 'rgba(200,214,255,0.32)');
         if (lava) for (const [a, b] of [[14, 20], [38, 34]]) oval(x, a + c * 5, b, 5, 2.6, 'rgba(90,14,14,0.45)', 0);
@@ -166,7 +172,7 @@ const Tiles = (() => {
     // name → index in the theme's sheet; the same for every theme
     const NAMES = [], INDEX = {};
     const name = n => { INDEX[n] = NAMES.length; NAMES.push(n); };
-    for (const row of ['top', 'soil']) for (const e of ['', 'L', 'R', 'LR']) for (let i = 0; i < RUN; i++) name(row + e + i);
+    for (const row of ['top', 'soil', 'core']) for (const e of ['', 'L', 'R', 'LR']) for (let i = 0; i < RUN; i++) name(row + e + i);
     for (let i = 0; i < RUN; i++) name('grass' + i);
     for (let i = 0; i < 4; i++) name('brick' + i);
     for (let i = 0; i < SHINE; i++) name('chest' + i);
@@ -189,9 +195,11 @@ const Tiles = (() => {
         // the ground is painted as one long strip and cut up
         const strip = (h, draw) => { const [s, y] = Brush.canvas(W, h); draw(y); return s; };
         const ground = strip(T * 2, y => { soilStrip(y, th, W, theme.length * 77); (th.stone ? flags : turf)(y, th, W); });
+        // below that the same darkest earth goes on however deep a terrace is
+        const core = strip(T, y => { y.translate(0, -T); soilStrip(y, { ...th, soil: [th.soil[2], th.soil[2]] }, W, theme.length * 91, true); });
         const cut = (img, i, y) => { for (const o of [0, W, -W]) x.drawImage(img, o - i * T, -y, W, img.height / RES); };
         for (let i = 0; i < RUN; i++) {
-            for (const [row, y] of [['top', 0], ['soil', T]]) for (const e of ['', 'L', 'R', 'LR']) cell(row + e + i, () => { cut(ground, i, y); if (e.includes('L')) edge(x, th, -1, !y); if (e.includes('R')) edge(x, th, 1, !y); });
+            for (const [row, img, y] of [['top', ground, 0], ['soil', ground, T], ['core', core, 0]]) for (const e of ['', 'L', 'R', 'LR']) cell(row + e + i, () => { cut(img, i, y); if (e.includes('L')) edge(x, th, -1, row === 'top'); if (e.includes('R')) edge(x, th, 1, row === 'top'); });
         }
         if (!th.stone) { const g = strip(T + 2, y => fringe(y, th, W)); for (let i = 0; i < RUN; i++) cell('grass' + i, () => cut(g, i, 0)); }
         for (let i = 0; i < 4; i++) { cell('brick' + i, () => brick(x, th, i)); cell('wall' + i, () => rampart(x, th, i)); }
@@ -201,7 +209,7 @@ const Tiles = (() => {
         for (const [n, part, o] of [['btl', 0, 0], ['btr', 0, T], ['bl', 1, 0], ['br', 1, T]]) cell(n, () => { x.translate(-o, 0); barrel(x, part); });
         cell('bridge', () => bridge(x));
         for (const c of [0, 1]) for (let f = 0; f < WAVES; f++) for (const l of ['water', 'lava']) {
-            cell(`${l}${c}_${f}`, () => surface(x, c, f, l === 'lava')); cell(`${l}Deep${c}_${f}`, () => deep(x, c, f, l === 'lava'));
+            cell(`${l}${c}_${f}`, () => surface(x, c, f, l === 'lava', th.water)); cell(`${l}Deep${c}_${f}`, () => deep(x, c, f, l === 'lava', th.water));
         }
         const tex = Brush.register(scene, key, c);
         NAMES.forEach((n, i) => tex.add(n, 0, (i % COLS) * px + GAP, Math.floor(i / COLS) * px + GAP, T * RES, T * RES));
@@ -239,7 +247,8 @@ const Tiles = (() => {
             const earth = i => i === TILE.TOP || i === TILE.DIRT;
             if (earth(t)) {
                 const ends = (earth(this.at(q - 1, y)) || q === 0 ? '' : 'L') + (earth(this.at(q + 1, y)) || q === this.w - 1 ? '' : 'R');
-                return (t === TILE.TOP ? 'top' : 'soil') + ends + q % RUN;
+                if (t === TILE.TOP || this.at(q, y - 1) === TILE.TOP) return (t === TILE.TOP ? 'top' : 'soil') + ends + q % RUN;
+                return 'core' + ends + (q + y * 2) % RUN; // each row shifted, or the stones would stand in columns
             }
             const wet = { [TILE.WATER_T]: 'water', [TILE.WATER]: 'waterDeep', [TILE.LAVA_T]: 'lava', [TILE.LAVA]: 'lavaDeep' }[t];
             if (wet) return wet + q % 2 + '_0';

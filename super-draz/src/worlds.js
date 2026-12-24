@@ -1,4 +1,4 @@
-// The four worlds behind the levels: a sky that stands still, layers of land that slide by more
+// The six worlds behind the levels: a sky that stands still, layers of land that slide by more
 // slowly than the ground, each painted once along the whole level, and whatever moves in them. All
 // of it is only to look at: the rules never ask, and chance comes from generators of its own.
 const Worlds = (() => {
@@ -257,7 +257,123 @@ const Worlds = (() => {
         },
     };
 
-    const ALL = { village, cellar, river, castle };
+    // ---------------------------------------------------------------------------------------- the vineyards, late afternoon
+    // rows of vines running down a hillside from its crest f
+    function rows(x, f, W, H, R, step, size, cols) {
+        for (let q = -40, n = 0; q < W + 40; q += step, n++) {
+            const lean = Math.sin(q / 330) * 0.7;
+            for (let d = size * 2; d < H; d += size * 1.5) { const a = q + lean * d, b = f(a) + d; if (b > H + size) break; const s = size * (0.7 + d / H * 0.9); oval(x, a, b, s, s * 0.8, INK, 0); oval(x, a, b - s * 0.12, s * 0.82, s * 0.62, pick(R, cols), 0); }
+        }
+    }
+    // a klet, the little house where the wine is made: stone below, whitewash above
+    function klet(x, a, b, s, R, cols) {
+        x.save(); x.translate(a, b); x.scale(s, s);
+        M.wall(x, 0, -112, 150, 70, '#fdf0d0', R); solid(x, boxPath(-3, -46, 156, 46), '#a8987c', 2, 3); x.save(); x.clip(boxPath(-3, -46, 156, 46)); masonry(x, -3, -46, 156, 46, 26, 13, ['#b4a488', '#9c8c72', '#c4b498'], R); x.restore(); paint(x, boxPath(-3, -46, 156, 46), null, 2);
+        const door = M.archPath(52, 0, 46, 62); solid(x, door, '#7a4a2c', 2, 2.4); for (let i = 1; i < 5; i++) line(x, [[52 + i * 9.2, -56], [52 + i * 9.2, -2]], 1.3, 'rgba(40,18,10,0.7)'); solid(x, ovalPath(75, -34, 9, 9), '#b87440', 1.6, 1.4);
+        for (const q of [16, 108]) { solid(x, boxPath(q, -96, 26, 28, 2), '#ffe49a', 1.8, 1); line(x, [[q + 13, -96], [q + 13, -68]], 2, '#6a4028'); for (const d of [-9, 27]) solid(x, boxPath(q + d, -97, 8, 30), cols[0], 1.4, 1.2); }
+        const roof = polyPath([[14, -164], [136, -164], [166, -108], [-16, -108]]); M.tiles(x, roof, -16, -164, 166, -108, 12, R, M.ROOF); solid(x, boxPath(10, -169, 130, 8, 4), '#e07a4a', 1.7, 1.2);
+        for (let i = 0; i < 26; i++) leaf(x, -6 + R() * 24, -108 + R() * 66, 11, 4.4, R() * TAU, pick(R, ['#4a8a34', '#7ab040', '#d8a83c', '#c85a30']), 0.9); // a creeper up the corner
+        x.restore();
+    }
+    // what stands among the near vines: [what, x, which one]
+    function slopes(W) {
+        const list = [];
+        for (let q = 60, n = 0; q < W - 60; n++) { const what = ['klet', 'mill', 'tree'][n % 3]; list.push([what, q, n]); q += what === 'klet' ? 420 : 330; }
+        return list;
+    }
+    const MILL = 236; // how high the wind rattles' hubs are
+    const vineyard = {
+        sky: x => sky(x, ['#5a96d0', '#a8c4dc', '#f8dca8', '#ffc878'], 91, 540),
+        layers: [
+            { f: 0.1, y: 320, h: 250, paint(x, W, H, R) {
+                M.woods(x, M.ridge(66, [[30, 230], [9, 84]]), W, H, '#b8b4d4', '#e0c8c0', '#8a82a8', R);
+                const f = M.ridge(122, [[26, 210], [8, 74]], 1.4); M.patchwork(x, f, W, H, ['#c8cc7c', '#e0c878', '#a8c070', '#d8b868', '#b8c878'], R, 11, '#7a7a4a');
+                for (let q = 180; q < W; q += 560) { M.chapel(x, q, f(q) + 3, 0.85); M.cottage(x, q + 66, f(q + 66) + 3, 0.7); }
+                for (let q = 20; q < W; q += 40 + R() * 40) M.lollipop(x, q, f(q), 6 + R() * 4, R, ['#4a6a3c', '#6c8a44', '#98a850', '#c8c068'], 1.3);
+            } },
+            { f: 0.28, y: 360, h: 310, paint(x, W, H, R) {
+                const f = M.ridge(114, [[44, 280], [10, 96]], 2.2);
+                x.fillStyle = grad(x, 0, 70, 0, H, '#d8d070', '#a8a848', '#86903c'); x.fill(M.under(f, W, H)); rows(x, f, W, H, R, 27, 6.4, ['#4a7c30', '#6a9a38', '#8cb440', '#c0b844']); M.crest(x, f, W, 2);
+                for (let q = 240; q < W; q += 470 + R() * 140) { M.cottage(x, q, f(q) + 8, 1.6); M.lollipop(x, q - 46, f(q - 46) + 6, 17, R, M.GREENS, 1.7); }
+                haze(x, W, H, 'rgba(255,226,170,0.24)');
+            } },
+            { f: 0.5, y: 330, h: 438, paint(x, W, H, R) {
+                const g = G - 330, looks = [['#3f8a4a'], ['#b0482c'], ['#3a72b8']];
+                yard(x, W, H, g - 26, '#c4d05c', '#7a9438', R, GREEN);
+                for (const [what, q, n] of slopes(W)) {
+                    if (what === 'klet') klet(x, q, g, 1.08, R, looks[n / 3 % 3]);
+                    if (what === 'tree') M.fruitTree(x, q + 60, g - 2, 100 + R() * 20, R);
+                    if (what === 'mill') { limb(x, [[q, g + 4], [q, g - MILL]], [11, 7], '#8a6038', 2); for (const s of [-1, 1]) limb(x, [[q + s * 34, g + 4], [q, g - 64]], [6, 5], '#8a6038', 1.7); solid(x, boxPath(q - 40, g - MILL - 5, 60, 10, 3), '#a8743e', 1.8, 1.6); for (let i = 0; i < 6; i++) leaf(x, q - 38, g - MILL, 26 - i * 2, 4, 2.4 + i * 0.28, i % 2 ? '#8aa040' : '#c09a40', 1); }
+                    for (let a = q + (what === 'klet' ? 200 : 110); a < q + (what === 'klet' ? 400 : 300); a += 50) M.vine(x, a, g + 6, 84 + R() * 12, R);
+                }
+                tufts(x, W, g + 12, 15, GREEN, ['#fffaf0', '#f6b43c', '#c86ad0', '#ee5a4a'], R);
+                haze(x, W, H, 'rgba(255,224,170,0.3)');
+            } },
+        ],
+        live(s) {
+            s.sun(820, 230, 1.1); s.clouds(6, 0xffecd0); s.swallows(6);
+            // the klopotec, a wind rattle that keeps starlings off the grapes
+            s.picture('klopotec', 124, 124, x => { for (let i = 0; i < 4; i++) { x.save(); x.translate(62, 62); x.rotate(i / 4 * TAU); solid(x, P('M-3 -6L-4 -30Q-11 -40 -8 -59L8 -59Q8 -40 4 -30L3 -6Z'), i % 2 ? '#e8c080' : '#d04a34', 1.9, 2); x.restore(); } solid(x, ovalPath(62, 62, 8, 8), '#8a6038', 1.8, 1.6); });
+            for (const [what, q, n] of slopes(s.width(0.5))) {
+                if (what === 'klet' && n % 2) s.smoke(q + 120, G - 182, 0.5);
+                if (what === 'mill') { const o = s.put('klopotec', q + 18, G - MILL, { f: 0.5, depth: 3.1 }).setTint(0xffecd0); s.each(t => { o.rotation = t * 2.1 + Math.sin(t * 0.7 + n) * 1.4; }); }
+            }
+            s.butterflies(6);
+        },
+    };
+
+    // ---------------------------------------------------------------------------------------- the forest of Repaš by moonlight
+    const PINES = ['#122c3c', '#1a3e4c', '#25565c', '#3a7470', '#5c9a86'];
+    // an old oak whose crown is above the picture: only the trunk, its roots and a hollow are seen
+    function oak(x, a, b, w, R, hollow) {
+        const p = P(`M${a - w * 1.5} ${b + 6}Q${a - w * 0.6} ${b - 26} ${a - w * 0.5} ${b - 120}Q${a - w * 0.42} ${b - 330} ${a - w * 0.7} ${b - 640}L${a + w * 0.7} ${b - 640}Q${a + w * 0.46} ${b - 330} ${a + w * 0.52} ${b - 120}Q${a + w * 0.66} ${b - 24} ${a + w * 1.5} ${b + 6}Q${a + w * 0.4} ${b - 8} ${a} ${b + 4}Q${a - w * 0.5} ${b - 8} ${a - w * 1.5} ${b + 6}Z`);
+        solid(x, p, grad(x, a - w * 0.6, 0, a + w * 0.6, 0, '#7a7490', '#54486a', '#2e2848'), 2.4, 5, 0.3, 0.3);
+        x.save(); x.clip(p); for (let i = 0; i < 46; i++) { const q = a + (R() - 0.5) * w * 1.2, y = b - R() * 640, l = 26 + R() * 60; curve(x, `M${q} ${y}q${R() * 8 - 4} ${l / 2} 0 ${l}`, 1.6 + R() * 1.6, R() < 0.4 ? 'rgba(190,200,240,0.24)' : 'rgba(16,10,36,0.5)'); }
+        for (let i = 0; i < 20; i++) leaf(x, a - w * 0.5 + R() * w * 0.5, b - R() * 200, 9, 3.6, R() * TAU, pick(R, ['#3a7a5c', '#58a074']), 0.7); x.restore();
+        if (hollow) { solid(x, ovalPath(a, b - 230, w * 0.24, w * 0.34), '#1a1230', 2.2, 0); oval(x, a, b - 230, w * 0.31, w * 0.42, null, 4, '#8a80a0'); }
+    }
+    const oaks = W => every(150, 390, W);
+    const forest = {
+        sky(x) { sky(x, ['#0e1a44', '#1c3a68', '#2e6a84', '#6aa89a'], 101, 600); const R = rng(23); for (let i = 0; i < 220; i++) { const r = 0.5 + R() * 1.1; oval(x, R() * VW, R() * 400, r, r, `rgba(240,250,255,${(0.3 + R() * 0.6).toFixed(2)})`, 0); } for (let i = 0; i < 9; i++) solid(x, starPath(R() * VW, 90 + R() * 220, 4 + R() * 3, 5), '#ffe880', 1, 0.7); },
+        layers: [
+            { f: 0.1, y: 250, h: 330, paint(x, W, H, R) {
+                M.woods(x, M.ridge(170, [[24, 180], [9, 66]]), W, H, '#3a6484', '#5a8c98', '#1c3450', R);
+                // the tower already shows over the trees
+                for (let q = 760; q < W; q += 900) { for (const [d, w, h] of [[-34, 24, 90], [36, 26, 110], [0, 36, 160]]) spire(x, q + d, 190, w, h, R); }
+                const f = M.ridge(214, [[14, 150], [6, 60]], 1); x.fillStyle = '#2c5a72'; x.fill(M.under(q => f(q) - 34, W, H)); for (let q = -10; q < W + 20; q += 17 + R() * 10) { const h = 44 + R() * 44, b = f(q) + 14; for (let k = 0; k < 3; k++) solid(x, polyPath([[q - 13 + k * 3, b - h * k * 0.27], [q, b - h * (0.52 + k * 0.25)], [q + 13 - k * 3, b - h * k * 0.27]]), pick(R, ['#24506a', '#2c5e74', '#1e4660']), 1.2, 1.4); }
+                x.fillStyle = '#24506a'; x.fill(M.under(q => f(q) + 8, W, H)); haze(x, W, H, grad(x, 0, 150, 0, H, 'rgba(120,190,190,0)', 'rgba(130,200,190,0.45)'));
+            } },
+            { f: 0.28, y: 0, h: 690, paint(x, W, H, R) {
+                const f = M.ridge(590, [[8, 200], [3, 70]]);
+                for (let q = 20; q < W; q += 74 + R() * 60) { const w = 9 + R() * 9; limb(x, [[q, f(q) + 14], [q + R() * 10 - 5, 330], [q + R() * 16 - 8, -20]], [w * 1.3, w, w * 0.8], pick(R, ['#34506c', '#3e5c74', '#2c4462']), 1.8); if (R() < 0.7) limb(x, [[q, 380 + R() * 60], [q + (R() < 0.5 ? -1 : 1) * 40, 320 + R() * 40]], [5, 2.4], '#34506c', 1.4); }
+                for (let q = 0; q < W; q += 120) crown(x, q, R);
+                x.fillStyle = grad(x, 0, 580, 0, H, '#3a7a70', '#1e4c50'); x.fill(M.under(f, W, H)); M.crest(x, f, W, 1.8);
+                for (let q = 30; q < W; q += 46 + R() * 70) M.fern(x, q, f(q) + 14, 30 + R() * 14, 0.72);
+                haze(x, W, H, 'rgba(70,130,150,0.34)');
+            } },
+            { f: 0.5, y: 0, h: 768, paint(x, W, H, R) {
+                yard(x, W, H, G - 16, '#3e8a64', '#1e5448', R, ['#23644c', '#4a9c70', '#2f7a58']);
+                for (const [n, a] of oaks(W).entries()) {
+                    oak(x, a, G + 4, 62 + n % 3 * 12, R, n % 2 === 0);
+                    for (const d of [-150, -96, 110, 176]) M.fern(x, a + d + R() * 24, G + 8, 46 + R() * 22, 0.86);
+                    const q = a + 220; for (const [d, s] of [[0, 1], [22, 0.7], [-20, 0.8]]) { solid(x, P(`M${q + d - 4 * s} ${G + 8}q2 -12 0 -${24 * s}h${8 * s}q-2 12 0 ${24 * s}Z`), '#e8e4f0', 1.5, 1.2); solid(x, P(`M${q + d - 15 * s} ${G + 8 - 22 * s}Q${q + d} ${G + 8 - 52 * s} ${q + d + 15 * s} ${G + 8 - 22 * s}Q${q + d} ${G + 8 - 17 * s} ${q + d - 15 * s} ${G + 8 - 22 * s}Z`), '#8a5ab0', 1.8, 2); glow(x, q + d, G - 26 * s, 26 * s, 'rgba(200,160,255,0.35)', 'rgba(200,160,255,0)'); }
+                }
+                tufts(x, W, G + 12, 17, ['#23644c', '#4a9c70', '#2f7a58', '#6cc090'], ['#e8f0ff', '#b8a0f0', '#ffd86a', '#8ad0f0'], R);
+                haze(x, W, H, 'rgba(36,72,110,0.3)');
+            } },
+        ],
+        live(s) {
+            s.moon(250, 210); s.bats(6);
+            // an owl looks out of every hollow and blinks
+            s.picture('sova', 52, 46, x => { solid(x, P('M8 12L6 1L16 7Q26 4 36 7L46 1L44 12Q48 36 26 44Q4 36 8 12Z'), '#8a6a5a', 2, 2.6); for (const q of [17, 35]) { oval(x, q, 18, 8.6, 8.8, '#ffe06a', 1.7); oval(x, q, 18, 3.8, 4.4, INK, 0); oval(x, q + 1.4, 16.4, 1.2, 1.2, '#fff', 0); } solid(x, P('M23 23L29 23L26 30Z'), '#f0a030', 1.2, 0.8); });
+            for (const [n, a] of oaks(s.width(0.5)).entries()) if (n % 2 === 0) { const o = s.put('sova', a, G - 224, { f: 0.5, depth: 3.1, s: 0.72 }); s.each(t => { const k = wrap(t + n * 1.7, 5.3); o.setScale(TS * 0.72, TS * 0.72 * (k < 0.12 ? 0.86 : 1)); o.y = G - 224 + (wrap(t + n, 9) < 3 ? 5 : 0); }); }
+            s.motes('star', 12, 0.55); s.motes('spark', 16, 0.8);
+        },
+    };
+    // boughs hanging into the picture from above
+    function crown(x, q, R) { M.crown(x, [[q, 10, 86, 46], [q + 60, 26, 60, 34], [q - 40, 34, 46, 26]], 150, 8, R, PINES, 2); }
+
+    const ALL = { village, cellar, river, vineyard, forest, castle };
 
     // ---- what moves -------------------------------------------------------------------------------------
     class Live {

@@ -107,8 +107,8 @@ class StoryScene extends Phaser.Scene {
             'Ali Crni Dudek, najgori razbojnik u cijeloj Podravini,',
             'oteo je Regicu i odveo ju u svoju kulu!',
             '',
-            'Dudek mora proći selo, vinski podrum',
-            'i obalu Drave da je spasi.',
+            'Dudek mora proći selo, podrum, Dravu,',
+            'vinograde i mračnu šumu Repaš.',
             '',
             '„Bormeš, Regica, idem po tebe!"',
         ];

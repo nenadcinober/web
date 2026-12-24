@@ -124,6 +124,26 @@ const Art = (() => {
                 if (i % 3 === 1) { solid(x, boxPath(a + d - 2.8, 88 - l, 5.6, 16, 2.8), '#8a4a26', 1.4, 1.2); line(x, [[a + d, 88 - l], [a + d, 82 - l]], 1.4, INK); }
             }
         }],
+        trs: [64, 96, x => Motifs.vine(x, 32, 95, 86, rng(12))],
+        gljiva: [60, 58, x => {
+            // two fly agarics
+            for (const [a, b, s] of [[21, 57, 1], [43, 57, 0.66]]) {
+                x.save(); x.translate(a, b); x.scale(s, s);
+                solid(x, P('M-6 0Q-3 -14 -5 -30L5 -30Q3 -14 7 0Z'), '#fff6e0', 1.9, 1.8); solid(x, P('M-9 -20Q0 -15 9 -20L7 -25L-7 -25Z'), '#f4e4c0', 1.3, 0.8);
+                solid(x, P('M-20 -28Q-18 -52 0 -53Q18 -52 20 -28Q0 -22 -20 -28Z'), '#e02c26', 2.2, 3, 0.3, 0.42);
+                for (const [q, w, r] of [[-10, -36, 3.4], [1, -45, 3.6], [10, -35, 3], [-1, -32, 2.4], [-13, -29, 2]]) oval(x, q, w, r, r * 0.8, '#fff6e4', 0.8);
+                x.restore();
+            }
+        }],
+        panj: [96, 56, x => {
+            // an oak stump with a mushroom shelf
+            solid(x, P('M6 55Q18 46 18 22L74 22Q76 46 92 55L70 52L60 55L46 52L32 55L22 52Z'), '#7a5232', 2.2, 4);
+            for (const [a, b] of [[28, 30], [40, 28], [54, 31], [65, 29]]) curve(x, `M${a} ${b}q-3 10 0 20`, 1.4, 'rgba(40,20,12,0.6)');
+            solid(x, ovalPath(46, 21, 29, 10), '#e0b478', 2.2, 1.6); for (const r of [0.72, 0.46, 0.2]) oval(x, 45, 21, 29 * r, 10 * r, null, 1.2, '#a8703c');
+            for (const [a, b, s] of [[72, 36, 1], [77, 43, 0.8]]) solid(x, P(`M${a - 7 * s} ${b}Q${a} ${b - 9 * s} ${a + 11 * s} ${b}Q${a + 2} ${b + 4 * s} ${a - 7 * s} ${b}Z`), '#f0a040', 1.5, 1.4);
+            leaf(x, 24, 20, 13, 4.4, -2.2, '#6cb84c', 1); leaf(x, 26, 20, 10, 3.6, -1.2, '#8ad458', 1);
+        }],
+        paprat: [64, 60, x => Motifs.fern(x, 32, 60, 52, 1)],
         bacvica: [56, 56, x => {
             // a small cask on its side, with a tap and a jug under it
             for (const a of [12, 40]) solid(x, P(`M${a - 7} 55L${a - 3} 45L${a + 3} 45L${a + 7} 55Z`), '#7a4628', 1.6, 1.4);
@@ -136,7 +156,7 @@ const Art = (() => {
     // the house a level ends at, 330 x 290, the doorway in the middle of the bottom edge
     function goalHouse(x, theme) {
         const R = rng(theme.length * 5), c = 165, G = 288;
-        const O = { village: ['#fdf6e4', '#5a86c0', '#3a72b8'], cellar: ['#d8c8b0', '#7a6a60', '#8a3a4a'], river: ['#f6dcc0', '#8a5a4a', '#b0482c'] }[theme];
+        const O = { village: ['#fdf6e4', '#5a86c0', '#3a72b8'], cellar: ['#d8c8b0', '#7a6a60', '#8a3a4a'], river: ['#f6dcc0', '#8a5a4a', '#b0482c'], vineyard: ['#fbe8b4', '#8a7a5a', '#3f8a4a'], forest: ['#d8b080', '#5a5248', '#3a6a5a'] }[theme];
         // chimney with a stork's nest
         solid(x, boxPath(232, 44, 26, 64), '#d8c4a4', 2.2, 2.6); for (let i = 0; i < 6; i++) line(x, [[233, 54 + i * 9], [257, 54 + i * 9]], 1, 'rgba(110,70,40,0.6)');
         Motifs.wall(x, 32, 136, 266, G - 136, O[0], R);
@@ -157,7 +177,7 @@ const Art = (() => {
         // roof: tiles, thatch by the river, and a painted gable over the door
         const roof = polyPath([[62, 66], [268, 66], [318, 146], [12, 146]]);
         if (theme === 'river') { solid(x, roof, grad(x, 0, 66, 0, 146, '#f0cc70', '#b8863a'), 2.4, 3); x.save(); x.clip(roof); for (let i = 0; i < 300; i++) { const a = 10 + R() * 310, b = 60 + R() * 84; line(x, [[a, b], [a + (a - c) * 0.1, b + 17]], 1.2, ['#8a6024', '#ffe8a8', '#c8963c'][i % 3]); } x.restore(); paint(x, roof, null, 2.4); }
-        else Motifs.tiles(x, roof, 6, 66, 324, 146, 14, R, theme === 'cellar' ? ['#8a4a4a', '#9a5a54', '#7a3e42', '#a86860'] : Motifs.ROOF);
+        else Motifs.tiles(x, roof, 6, 66, 324, 146, 14, R, { cellar: ['#8a4a4a', '#9a5a54', '#7a3e42', '#a86860'], forest: ['#4a6a52', '#5a7c5a', '#3e5a4a', '#6c8e62'] }[theme] || Motifs.ROOF);
         solid(x, boxPath(58, 61, 214, 8, 4), theme === 'river' ? '#c8963c' : '#e07a4a', 1.8, 1.2);
         const g = polyPath([[c - 70, 150], [c, 56], [c + 70, 150]]);
         solid(x, g, grad(x, 0, 56, 0, 150, '#c88c4c', '#965c2e'), 2.4, 3); x.save(); x.clip(g); for (let i = 0; i < 17; i++) line(x, [[c, 84], [c - 80 + i * 10, 152]], 1.3, 'rgba(70,34,12,0.6)'); x.restore();
@@ -199,6 +219,7 @@ const Art = (() => {
         for (const [k, w, h] of [['dudek_s', 64, 48], ['dudek_b', 64, 96], ['dudek_f', 64, 96], ['boss', 96, 136]]) boxes(scene, k, w, h, PERSON_BOX);
         boxes(scene, 'goose', 56, 48, ['walk1', 'walk2', 'flat']); boxes(scene, 'snail', 48, 48, ['walk1', 'walk2', 'shell']);
         boxes(scene, 'hedgehog', 48, 48, ['walk1', 'walk2']); boxes(scene, 'crow', 56, 48, ['fly1', 'fly2']);
+        boxes(scene, 'frog', 48, 48, ['walk1', 'walk2']); boxes(scene, 'boar', 72, 48, ['walk1', 'walk2']); boxes(scene, 'snake', 48, 70, ['walk1']);
         for (const k of ['coin', 'kobasica', 'paprika', 'srce', 'axe']) boxes(scene, k, 48, 48, ['box']);
         boxes(scene, 'fireball', 24, 24, ['box']); boxes(scene, 'bossfire', 72, 30, ['box']);
         boxes(scene, 'log2', 96, 24, ['box']); boxes(scene, 'log3', 144, 24, ['box']);
@@ -212,6 +233,10 @@ const Art = (() => {
         figure(scene, 'p_snail', 48, 48, 7, 8, 3, [...nums('walk', F.SNAIL_N), 'shell', 'peek', ...nums('spin', 6)], (x, f, i) => f === 'shell' ? F.snailShell(x, 0) : f === 'peek' ? F.snailShell(x, 0.4, true) : f.startsWith('spin') ? F.snailShell(x, (i - F.SNAIL_N - 2) / 6 * TAU) : F.snail(x, i));
         figure(scene, 'p_hedgehog', 48, 48, 10, 6, 3, nums('walk', F.HEDGE_N), (x, f, i) => F.hedgehog(x, i));
         figure(scene, 'p_crow', 56, 48, 18, 18, 18, [...nums('fly', F.FLAP_N), 'dead'], (x, f, i) => { x.translate(-3, 1); x.scale(0.8, 0.8); F.crow(x, i, f === 'dead'); });
+
+        figure(scene, 'p_frog', 48, 48, 6, 4, 4, [...nums('sit', F.FROG_N), 'leap'], (x, f, i) => F.frog(x, f === 'leap' ? null : i));
+        figure(scene, 'p_boar', 72, 48, 14, 12, 3, ['walk', 'paw', 'charge', 'dazed'].flatMap(n => nums(n, F.BOAR_N)), (x, f, i) => F.boar(x, i % F.BOAR_N, f.replace(/\d/, '')));
+        figure(scene, 'p_snake', 48, 70, 10, 6, 0, nums('sway', F.SNAKE_N), (x, f, i) => F.snake(x, i));
 
         sheet(scene, 'p_coin', nums('', COIN_N), 48, 48, (x, f, i) => coin(x, i));
         for (const [k, d] of [['kobasica', sausage], ['paprika', pepper], ['srce', licitar], ['axe', axe]]) image(scene, 'p_' + k, 52, 52, x => { x.translate(2, 2); d(x); });

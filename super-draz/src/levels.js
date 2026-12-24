@@ -43,6 +43,8 @@ class LevelBuilder {
         }
         return this;
     }
+    // a barrel with a snake living in it
+    snake(x, h, base = GROUND) { return this.barrel(x, h, base).add('snake', x + 0.5, base - 1 - h); }
     stairs(x, n, dir = 1, base = GROUND) {
         for (let i = 0; i < n; i++) {
             const h = dir > 0 ? i + 1 : n - i;
@@ -58,7 +60,7 @@ class LevelBuilder {
         const rnd = () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296;
         for (let x = 4; x < this.w - 12; x += every + Math.floor(rnd() * 6)) {
             const kind = kinds[Math.floor(rnd() * kinds.length)];
-            const wTiles = { plot: 3, grm: 2, plast: 2 }[kind] || 1;
+            const wTiles = { plot: 3, grm: 2, plast: 2, panj: 2 }[kind] || 1;
             let ok = true;
             for (let i = 0; i < wTiles; i++) if (this.get(x + i, GROUND) !== TILE.TOP || this.get(x + i, GROUND - 1) !== -1) ok = false;
             if (ok) this.objects.push({ type: 'decor', kind, x, y: GROUND - 1, w: wTiles });
@@ -93,7 +95,7 @@ const Levels = (() => {
         L.stairs(182, 8, 1).fill(190, 6, 190, 13, TILE.HARD);
         L.set(199, 13, TILE.HARD).add('pole', 199, 13).add('house', 205);
         L.decorate(17, ['grm', 'plot', 'suncokret', 'plast', 'grm'], 8);
-        return L.done({ name: 'SELO GRUNTOVEC', world: '1-1', music: 'polka', time: 300, start: 3 });
+        return L.done({ name: 'SELO GRUNTOVEC', music: 'polka', time: 300, start: 3 });
     }
 
     function podrum() {
@@ -120,7 +122,7 @@ const Levels = (() => {
         L.stairs(170, 5, 1).fill(175, 9, 175, 13, TILE.HARD);
         L.set(186, 13, TILE.HARD).add('pole', 186, 13).add('house', 190);
         L.decorate(23, ['bacvica'], 11);
-        return L.done({ name: 'VINSKI PODRUM', world: '1-2', music: 'podrum', time: 300, start: 3 });
+        return L.done({ name: 'VINSKI PODRUM', music: 'podrum', time: 300, start: 3 });
     }
 
     function drava() {
@@ -143,7 +145,47 @@ const Levels = (() => {
         L.ground(166, 199).stairs(169, 6, 1).fill(175, 8, 175, 13, TILE.HARD);
         L.set(186, 13, TILE.HARD).add('pole', 186, 13).add('house', 191);
         L.decorate(31, ['trska', 'grm', 'trska'], 5);
-        return L.done({ name: 'UZ DRAVU', world: '1-3', music: 'drava', time: 300, start: 3 });
+        return L.done({ name: 'UZ DRAVU', music: 'drava', time: 300, start: 3 });
+    }
+
+    function vinogradi() {
+        const L = new LevelBuilder(216, 'vineyard');
+        // terraces: the ground climbs and falls in steps
+        L.ground(0, 35).ground(36, 47, 12).ground(48, 60, 10);
+        L.row(12, 10, '?').row(16, 10, 'BMB').add('goose', 19).add('goose', 21);
+        L.barrel(24, 2).snake(30, 3).coins(38, 8, 4).add('goose', 42, 11).add('boar', 56, 9).row(52, 6, '?B?');
+        L.ground(64, 84).row(66, 10, '?B?').row(70, 6, 'BBCB').add('hedgehog', 70);
+        L.snake(74, 3).snake(80, 2);
+        L.ground(88, 104, 12).row(92, 8, 'B?B').add('goose', 95, 11).add('boar', 101, 11);
+        L.ground(108, 112, 10).coins(109, 7, 3).add('log', 114, 10, { w: 2 });
+        L.ground(117, 141).row(120, 10, '?M?').add('hedgehog', 125).add('goose', 129).add('goose', 131).snake(134, 4);
+        L.add('mlog', 143, 11, { w: 3, axis: 'x', range: 3, speed: 90 });
+        L.ground(150, 156, 11).coins(151, 8, 4).ground(157, 164, 12).add('boar', 162, 11);
+        L.ground(165, 215).row(167, 10, 'B?SB').snake(173, 2).snake(178, 3);
+        L.stairs(185, 8, 1).fill(193, 6, 193, 13, TILE.HARD);
+        L.set(202, 13, TILE.HARD).add('pole', 202, 13).add('house', 208);
+        L.decorate(41, ['trs', 'trs', 'plast', 'suncokret', 'grm'], 6);
+        return L.done({ name: 'VINOGRADI', music: 'vinogradi', time: 300, start: 3 });
+    }
+
+    function suma() {
+        const L = new LevelBuilder(208, 'forest');
+        L.water(45, 58).water(100, 118);
+        L.ground(0, 22).row(10, 10, '?').row(13, 10, 'B?B').add('frog', 18);
+        L.ground(26, 44).row(30, 10, 'BMB').add('frog', 33).add('frog', 38).snake(41, 2);
+        L.add('log', 47, 11, { w: 2 }).add('log', 51, 10, { w: 3 }).add('log', 56, 11, { w: 2 }).coins(51, 7, 3);
+        L.ground(59, 80).row(62, 10, 'C').row(66, 10, '?B?B?').row(68, 6, 'H').add('boar', 73).add('frog', 79).add('crow', 84, 6);
+        L.ground(85, 92, 12).add('frog', 90, 11).ground(93, 99, 10).add('hedgehog', 97, 9);
+        L.add('mlog', 101, 10, { w: 3, axis: 'x', range: 4, speed: 90 }).add('log', 110, 9, { w: 2 });
+        L.add('mlog', 114, 8, { w: 3, axis: 'y', range: 3, speed: 70 }).coins(110, 6, 2);
+        L.ground(119, 141).snake(122, 3).add('boar', 130).row(131, 10, '?M?').row(136, 9, 'BBBB').coins(136, 8, 4).add('frog', 139);
+        L.ground(146, 150).add('hedgehog', 149).add('crow', 153, 6);
+        L.add('log', 152, 11, { w: 2 }).add('log', 156, 9, { w: 3 }).coins(156, 7, 3);
+        L.ground(162, 207).add('frog', 167).add('snail', 170).add('boar', 175);
+        L.stairs(178, 6, 1).fill(184, 8, 184, 13, TILE.HARD);
+        L.set(194, 13, TILE.HARD).add('pole', 194, 13).add('house', 199);
+        L.decorate(53, ['gljiva', 'panj', 'gljiva', 'paprat'], 5);
+        return L.done({ name: 'ŠUMA REPAŠ', music: 'suma', time: 300, start: 3 });
     }
 
     function kula() {
@@ -167,9 +209,9 @@ const Levels = (() => {
         L.fill(138, 11, 155, 11, TILE.BRIDGE);
         L.ground(156, 169, 11).fill(169, 4, 169, 10, TILE.WALL);
         L.add('boss', 150, 10, { x0: 140, x1: 154 }).add('axe', 157, 10).add('regica', 164, 10);
-        return L.done({ name: 'KULA CRNOG DUDEKA', world: '1-4', music: 'kula', time: 300, start: 3, castle: true });
+        return L.done({ name: 'KULA CRNOG DUDEKA', music: 'kula', time: 300, start: 3, castle: true });
     }
 
-    const LIST = [selo, podrum, drava, kula];
-    return { count: LIST.length, build: i => LIST[i]() };
+    const LIST = [selo, podrum, drava, vinogradi, suma, kula];
+    return { count: LIST.length, build: i => ({ ...LIST[i](), world: '1-' + (i + 1) }) };
 })();

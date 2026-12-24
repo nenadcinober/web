@@ -2,6 +2,18 @@
 const PLAYER_TEX = ['dudek_s', 'dudek_b', 'dudek_f'];
 const STOMP_SCORES = [100, 200, 400, 500, 800, 1000, 2000, 4000, 5000, 8000];
 
+const SNAKE_H = 70; // how far a snake goes down into its barrel
+// box: the hitbox as [w, h, x, y]; loose: no block or other enemy gets in its way; spiky: can't be jumped on
+const FOES = {
+    goose: { box: [34, 32, 11, 16], speed: 75 },
+    snail: { box: [32, 30, 8, 18], speed: 45 },
+    hedgehog: { box: [34, 26, 5, 22], speed: 62, spiky: true },
+    crow: { box: [36, 26, 10, 12], loose: true },
+    frog: { box: [32, 26, 8, 22] },
+    boar: { box: [52, 34, 10, 14] },
+    snake: { box: [26, 62, 11, 8], loose: true, spiky: true },
+};
+
 class GameScene extends Phaser.Scene {
     constructor() { super('Game'); }
 
@@ -52,7 +64,7 @@ class GameScene extends Phaser.Scene {
 
         this.physics.add.collider(p, this.layer, (pl, tile) => this.onPlayerTile(tile));
         this.physics.add.collider(p, this.platforms);
-        this.physics.add.collider(this.enemies, this.layer, null, e => e.kind !== 'crow' && !e.dead);
+        this.physics.add.collider(this.enemies, this.layer, null, e => !FOES[e.kind].loose && !e.dead);
         this.physics.add.collider(this.enemies, this.enemies, (a, b) => this.enemyBump(a, b), (a, b) => this.enemyProcess(a, b));
         this.physics.add.overlap(p, this.enemies, (pl, e) => this.touchEnemy(e));
         this.physics.add.collider(this.items, this.layer);
@@ -89,7 +101,7 @@ class GameScene extends Phaser.Scene {
                 this.skins.coin(c.setDepth(14));
                 break;
             }
-            case 'goose': case 'snail': case 'hedgehog': case 'crow':
+            case 'goose': case 'snail': case 'hedgehog': case 'crow': case 'frog': case 'boar': case 'snake':
                 this.spawnEnemy(o.type, px, bottom); break;
             case 'log': case 'mlog': {
                 const pl = this.platforms.create(o.x * T, o.y * T, o.w === 2 ? 'log2' : 'log3').setOrigin(0, 0).setDepth(12);
@@ -140,10 +152,12 @@ class GameScene extends Phaser.Scene {
     spawnEnemy(kind, x, bottom) {
         const e = this.physics.add.sprite(x, bottom, kind, kind === 'crow' ? 'fly1' : 'walk1').setOrigin(0.5, 1).setDepth(18);
         this.enemies.add(e);
-        const box = { goose: [34, 32, 11, 16], snail: [32, 30, 8, 18], hedgehog: [34, 26, 5, 22], crow: [36, 26, 10, 12] }[kind];
+        const box = FOES[kind].box;
         e.body.setSize(box[0], box[1], false); e.body.setOffset(box[2], box[3]);
         e.kind = kind; e.dir = -1; e.state = 'walk'; e.awake = false; e.dead = false; e.t = 0; e.baseY = e.y;
-        if (kind === 'crow') e.body.setAllowGravity(false);
+        if (FOES[kind].loose) e.body.setAllowGravity(false);
+        if (kind === 'snake') { e.setDepth(9); e.y = e.baseY + SNAKE_H; e.body.reset(e.x, e.y); }
+        e.since = 0; // when a boar last changed its mind
         e.body.enable = false;
         e.prevTop = e.body.top;
         this.skins.enemy(e);
@@ -428,7 +442,7 @@ class GameScene extends Phaser.Scene {
         if (this.mode !== 'play' || p.dead || e.dead || !e.awake) return;
         if (p.star > this.clock) { this.flipKill(e, true); return; }
         const stomp = p.body.velocity.y > 0 && p.prevBottom <= e.prevTop + 14;
-        if (stomp && e.kind !== 'hedgehog') { this.stomp(e); return; }
+        if (stomp && !FOES[e.kind].spiky) { this.stomp(e); return; }
         if (e.kind === 'snail' && e.state === 'shell') { this.kickShell(e, p.x < e.x ? 1 : -1); return; }
         if (e.kind === 'snail' && e.state === 'slide' && this.clock < e.safeUntil) return;
         this.hurt();
@@ -482,14 +496,14 @@ class GameScene extends Phaser.Scene {
 
     enemyProcess(a, b) {
         if (a.dead || b.dead || !a.awake || !b.awake) return false;
-        if (a.kind === 'crow' || b.kind === 'crow') return false;
+        if (FOES[a.kind].loose || FOES[b.kind].loose) return false;
         const as = a.state === 'slide', bs = b.state === 'slide';
         if (as || bs) {
             if (as && bs) { this.flipKill(a, true); this.flipKill(b, true); }
             else this.flipKill(as ? b : a, true);
             return false;
         }
-        return true;
+        return a.state !== 'charge' && b.state !== 'charge'; // a boar runs past the others
     }
 
     enemyBump(a, b) {
@@ -515,6 +529,8 @@ class GameScene extends Phaser.Scene {
                 e.setFlipX(true);
                 continue;
             }
+            if (e.kind === 'frog') { this.updateFrog(e, s); continue; }
+            if (e.kind === 'snake') { this.updateSnake(e, s); continue; }
             if (b.blocked.left || b.touching.left) {
                 if (e.state === 'slide' && e.dir < 0) this.shellWall(e);
                 e.dir = 1;
@@ -522,7 +538,7 @@ class GameScene extends Phaser.Scene {
                 if (e.state === 'slide' && e.dir > 0) this.shellWall(e);
                 e.dir = -1;
             }
-            let speed = { goose: 75, snail: 45, hedgehog: 62 }[e.kind];
+            let speed = e.kind === 'boar' ? this.boarSpeed(e) : FOES[e.kind].speed;
             if (e.kind === 'snail' && e.state === 'shell') {
                 speed = 0;
                 const age = now - e.shellT;
@@ -538,6 +554,42 @@ class GameScene extends Phaser.Scene {
             if (e.state !== 'shell' && e.state !== 'slide') e.setFlipX(e.dir < 0);
         }
         for (const e of this.enemies.getChildren()) e.prevTop = e.body.top;
+    }
+
+    // sits for a while, then leaps at Dudek
+    updateFrog(e, s) {
+        const b = e.body;
+        if (b.blocked.down) {
+            b.setVelocityX(0);
+            e.t += s; e.setFrame('walk1');
+            e.dir = this.player.x < e.x ? -1 : 1;
+            if (e.t > 1.1) { e.t = 0; b.setVelocity(e.dir * 160, -660); }
+        } else e.setFrame('walk2');
+        e.setFlipX(e.dir < 0);
+    }
+
+    // comes out of its barrel by the clock, but never while Dudek stands on it or right beside it
+    updateSnake(e, s) {
+        const near = Math.abs(this.player.x - e.x) <= 84;
+        e.t = near && e.t < 1.5 ? 0 : (e.t + s) % 4; // 1.5 s inside, 0.4 s coming up, 1.7 s out, 0.4 s going down
+        const out = Phaser.Math.Clamp(Math.min(e.t - 1.5, 4 - e.t) / 0.4, 0, 1);
+        e.y = e.baseY + SNAKE_H * (1 - out);
+        e.setFlipX(this.player.x < e.x);
+    }
+
+    // a boar trots about until it sees Dudek on its own level; it paws the ground, charges, and is
+    // dazed if it meets a wall
+    boarSpeed(e) {
+        const now = this.clock, p = this.player, b = e.body, age = now - e.since;
+        const turn = state => { e.state = state; e.since = now; };
+        if (e.state === 'walk' && b.blocked.down && !p.dead && age > 900 && Math.abs(p.x - e.x) < 430 && Math.abs(p.y - e.y) < 60) { e.aim = p.x < e.x ? -1 : 1; turn('paw'); }
+        else if (e.state === 'paw' && age > 600) { e.dir = e.aim; turn('charge'); }
+        else if (e.state === 'charge') {
+            if (b.blocked.left || b.blocked.right) { this.shellWall(e); turn('dazed'); }
+            else if (age > 1700) turn('walk');
+        } else if (e.state === 'dazed' && age > 1500) turn('walk');
+        if (e.state === 'paw') e.dir = e.aim; // whoever bumps into it, it keeps facing Dudek
+        return { walk: 55, paw: 0, charge: 340, dazed: 0 }[e.state];
     }
 
     shellWall(e) {
