@@ -165,20 +165,20 @@ const Art = (() => {
     const FIG = { w: 64, h: 96, mx: 26, my: 24, fw: 116, fh: 144 };
     // Everything faces right. f: feet as [x from the middle, lift]; h: hands as [x from the middle,
     // y from the shoulders]; bob lowers the body; flow is how hard the tassels fly up (1) or down
-    // (-1); look moves the pupils; tilt turns the head.
+    // (-1); look moves the pupils; tilt turns the head; wide lets the knees go apart.
     const KEYS = {
-        launch: { f: [[-7, -2], [5, 1]], h: [[-19, -25], [20, -27]], flow: -1, look: -1.4, tilt: -0.1, open: 0.6 },
-        rise:   { f: [[-9, 3], [9, 13]], h: [[-24, -19], [25, -21]], flow: -0.7, look: -1.2, tilt: -0.07, open: 0.8 },
-        apex:   { f: [[-13, 11], [13, 15]], h: [[-28, -5], [28, -7]], flow: 0.1, look: 0, tilt: 0, open: 0.3 },
-        fall:   { f: [[-15, 6], [14, 10]], h: [[-27, -16], [27, -18]], flow: 0.8, look: 1.3, tilt: 0.06, open: 0.2 },
-        plunge: { f: [[-11, 1], [10, 4]], h: [[-22, -25], [23, -26]], flow: 1.2, look: 1.6, tilt: 0.1, open: 1 },
+        launch: { f: [[-5, -3], [4, -1]], h: [[-19, -25], [20, -27]], flow: -1, look: -1.4, tilt: -0.1, open: 0.6 },
+        rise:   { f: [[-9, 1], [6, 5]], h: [[-24, -19], [25, -21]], flow: -0.7, look: -1.2, tilt: -0.07, open: 0.8 },
+        apex:   { f: [[-13, 7], [8, 10]], h: [[-28, -5], [28, -7]], flow: 0.1, look: 0, tilt: 0, open: 0.3 },
+        fall:   { f: [[-9, 2], [8, 5]], h: [[-27, -16], [27, -18]], flow: 0.8, look: 1.3, tilt: 0.06, open: 0.2 },
+        plunge: { f: [[-6, -2], [6, 0]], h: [[-22, -25], [23, -26]], flow: 1.2, look: 1.6, tilt: 0.1, open: 1 },
     };
     const AIR = ['launch', 'rise', 'apex', 'fall', 'plunge'], AIR_N = 13, HANG_N = 4;
     const POSES = {
-        squat:  { f: [[-11, 0], [11, 0]], h: [[-25, 9], [25, 9]], bob: 11, flow: 0.5, look: -1, tilt: 0.03, open: 0 },
-        throw:  { f: [[-10, 4], [10, 12]], h: [[-22, 6], [11, -45]], armL: [31, 50], flow: -0.4, look: -1.8, tilt: -0.12, open: 1 },
-        menace: { f: [[-9, 0], [9, 0]], h: [[-27, -13], [27, -15]], flow: 0.3, look: 0.6, tilt: 0.04, open: 1, claws: true },
-        dead:   { f: [[-14, 4], [14, 4]], h: [[-27, -14], [27, -14]], flow: 0.6, look: 0, tilt: 0, open: 1, dead: true },
+        squat:  { f: [[-9, 0], [9, 0]], wide: true, h: [[-25, 9], [25, 9]], bob: 11, flow: 0.5, look: -1, tilt: 0.03, open: 0 },
+        throw:  { f: [[-9, 2], [7, 6]], h: [[-22, 6], [11, -45]], armL: [31, 50], flow: -0.4, look: -1.8, tilt: -0.12, open: 1 },
+        menace: { f: [[-8, 0], [8, 0]], h: [[-27, -13], [27, -15]], flow: 0.3, look: 0.6, tilt: 0.04, open: 1, claws: true },
+        dead:   { f: [[-13, 2], [13, 2]], h: [[-27, -14], [27, -14]], flow: 0.6, look: 0, tilt: 0, open: 1, dead: true },
     };
     const mixPose = (a, b, t) => ({
         f: a.f.map((p, i) => lerp(p, b.f[i], t)), h: a.h.map((p, i) => lerp(p, b.h[i], t)),
@@ -192,7 +192,7 @@ const Art = (() => {
     // hanging from the stork's legs, kicking
     for (let i = 0; i < HANG_N; i++) {
         const s = Math.sin(i / HANG_N * TAU);
-        POSES['hang' + i] = { f: [[-8 - s * 4, 2 + s * 4], [6 - s * 4, 5 - s * 4]], h: [[-5, -51], [7, -51]], armL: [60, 60], flow: -0.6 + s * 0.3, look: 1.2, tilt: -0.04, open: 1 };
+        POSES['hang' + i] = { f: [[-6 - s * 4, 1 + s * 2], [5 - s * 4, 1 - s * 2]], h: [[-5, -51], [7, -51]], armL: [60, 60], flow: -0.6 + s * 0.3, look: 1.2, tilt: -0.04, open: 1 };
     }
     // vertical speed from -1 (pushing off) to 1 (falling as fast as a normal jump gets)
     const airFrame = v => 'air' + Math.round((Math.max(-1, Math.min(1, v)) + 1) / 2 * (AIR_N - 1));
@@ -204,22 +204,21 @@ const Art = (() => {
 
     function drawPerson(x, def, pose) {
         const lw = 1.9, cx = FIG.w / 2, bob = pose.bob || 0;
-        const shY = 41 + bob * 0.9, hipY = 65 + bob, foot = 95;
-        const legL = 32;
+        const shY = 41 + bob * 0.9, hipY = 60 + bob, foot = 95;
+        const legL = 31;
         const feet = pose.f.map(f => [cx + f[0], foot - f[1]]);
         const hands = pose.h.map(h => [cx + h[0], shY + h[1]]);
         const flow = pose.flow;
 
         const leg = i => {
             const side = i ? 1 : -1, hip = [cx + side * 5, hipY], end = [feet[i][0], feet[i][1] - 5];
-            const kn = joint(hip, end, legL, [side, -0.2]);
+            const kn = joint(hip, end, legL, [pose.wide ? side : 1, -0.2]); // knees go forward, apart only when landing
             // wide linen gaće gathered into the boot
-            limb(x, [hip, kn], [12, 12.5], i ? def.pants : shade(def.pants, 0.9), lw);
-            const cuff = lerp(kn, end, 0.3);
-            limb(x, [cuff, end], [9.5, 8], def.boots, lw);
+            const cuff = lerp(kn, end, 0.4);
+            limb(x, [cuff, end], [8.4, 7.6], def.boots, lw);
             solid(x, P(`M${end[0] - 5} ${end[1] - 2}Q${end[0] + 3} ${end[1] - 5} ${end[0] + 7} ${end[1] - 1}Q${end[0] + 13} ${end[1]} ${end[0] + 12.5} ${end[1] + 5}L${end[0] - 5.5} ${end[1] + 5}Z`), def.boots, lw, 1.6, 0.2, 0.28);
-            limb(x, [kn, lerp(kn, end, 0.22)], [12.5, 11.5], i ? def.pants : shade(def.pants, 0.9), lw);
-            oval(x, cuff[0] + 1.5, cuff[1] + 2, 1.3, 1.3, def.band, 0);
+            limb(x, [hip, kn, cuff], [11.5, 10.6, 9.4], i ? def.pants : shade(def.pants, 0.9), lw);
+            oval(x, cuff[0] + 1.5, cuff[1] + 1, 1.3, 1.3, def.band, 0);
         };
         const arm = i => {
             const side = i ? 1 : -1, s0 = [cx + side * 9, shY + 3], hd = hands[i];
@@ -619,14 +618,18 @@ const Art = (() => {
             draw(x, f, i);
             x.restore();
         });
-        if (rim) { // a thin pale halo, so that dark creatures still show against the night sky
-            x.setTransform(1, 0, 0, 1, 0, 0);
-            x.globalCompositeOperation = 'destination-over';
-            x.shadowColor = '#ffe9c0'; x.shadowBlur = 5 * RES;
-            for (let i = 0; i < 2; i++) x.drawImage(c, 0, 0);
+        const register = (name, source) => {
+            const tex = scene.textures.addImage(name, source); // addCanvas would keep a second copy of the pixels
+            frames.forEach((f, i) => { const [a, b] = at(i); tex.add(f, 0, a * RES, b * RES, fw * RES, fh * RES); });
+        };
+        register(key, c);
+        if (rim) { // moonlight round a dark creature: a picture to lay behind it at night
+            const [m, y] = canvas(c.width / RES, c.height / RES);
+            y.setTransform(1, 0, 0, 1, 0, 0);
+            y.shadowColor = '#b4c8ff'; y.shadowBlur = 3 * RES;
+            for (let i = 0; i < 2; i++) y.drawImage(c, 0, 0);
+            register(key + '_rub', m);
         }
-        const tex = scene.textures.addImage(key, c); // addCanvas would keep a second copy of the pixels
-        frames.forEach((f, i) => { const [a, b] = at(i); tex.add(f, 0, a * RES, b * RES, fw * RES, fh * RES); });
     }
     function image(scene, key, w, h, draw) {
         const [c, x] = canvas(w, h);
@@ -645,7 +648,14 @@ const Art = (() => {
         sheet(scene, 'roda', flaps, STORK.w, STORK.h, (x, f, i) => { x.translate(STORK.ox, STORK.oy); stork(x, i); });
         sheet(scene, 'vrana', flaps, CROW.w, CROW.h, (x, f, i) => { x.translate(CROW.ox, CROW.oy); crow(x, i); }, true);
         sheet(scene, 'opruga', ['up', 'down'], 36, 44, (x, f) => { x.translate(1, 3); spring(x, f === 'down'); });
-        const board = (key, draw) => image(scene, key, BW, BH, x => { x.translate(PAD, PAD); draw(x); });
+        const board = (key, draw) => image(scene, key, BW, BH, x => {
+            x.translate(PAD, PAD); draw(x);
+            // a soft shadow lifts the board off whatever is painted behind it
+            x.setTransform(1, 0, 0, 1, 0, 0);
+            x.globalCompositeOperation = 'destination-over';
+            x.shadowColor = 'rgba(30,16,40,0.6)'; x.shadowBlur = 6 * RES; x.shadowOffsetY = 5 * RES;
+            x.drawImage(x.canvas, 0, 0);
+        });
         for (let v = 0; v < PLANKS; v++) board('p_daska' + v, x => plank(x, v));
         board('p_skrinja', painted);
         board('p_snop', x => sheaf(x));

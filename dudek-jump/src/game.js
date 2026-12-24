@@ -112,15 +112,20 @@ class GameScene extends Phaser.Scene {
 
     addFoe(kind, y) {
         const baseX = rand(160, VW - 160);
+        // moonlight behind the dark figure; updateFoes keeps it in step and fades it in at night
+        const rim = tex => this.add.sprite(baseX, y, tex + '_rub').setDepth(12).setAlpha(0);
         const f = { kind, baseX, x: baseX, y, baseY: y, t: Math.random() * 6, dead: false, hp: kind === 'crni' ? 3 : 1 };
         if (kind === 'crow') {
+            f.rim = rim('vrana');
             f.spr = this.add.sprite(baseX, y, 'vrana', 'fly0').play('caw').setScale(TS).setDepth(12);
             f.amp = rand(90, 220); f.speed = rand(1.2, 2.2); f.hw = 26; f.hh = 18; f.cy = 0;
         } else {
             f.cloud = this.add.image(baseX, y, 'crni_oblak').setScale(TS).setOrigin(0.5, Art.DARK_OY).setDepth(12);
+            f.rim = rim('crni');
             f.spr = this.add.sprite(baseX, y, 'crni', 'menace').setOrigin(0.5, Art.SOLE_OY).setScale(0.95 * TS).setDepth(12);
             f.amp = 160; f.speed = 0.9; f.hw = 26; f.hh = 44; f.cy = -44;
         }
+        f.rim.setOrigin(f.spr.originX, f.spr.originY).setScale(f.spr.scaleX);
         this.foes.push(f);
     }
 
@@ -311,6 +316,7 @@ class GameScene extends Phaser.Scene {
             f.x = nx; f.y = f.baseY + Math.sin(f.t * 2.6) * 8;
             f.spr.setPosition(f.x, f.y);
             if (f.cloud) { f.cloud.setPosition(f.x, f.y); f.spr.angle = Math.sin(f.t * 2) * 4; }
+            f.rim.setPosition(f.x, f.y).setFrame(f.spr.frame.name).setFlipX(f.spr.flipX).setAngle(f.spr.angle).setAlpha(this.scenery.night);
 
             if (p.state === 'dead') continue;
             const cy = f.y + f.cy;
@@ -328,6 +334,7 @@ class GameScene extends Phaser.Scene {
 
     killFoe(f) {
         f.dead = true;
+        f.rim.destroy();
         const pts = f.kind === 'crni' ? 300 : 100;
         this.bonus += pts;
         this.floatText(f.x, f.y - 40, '+' + pts);
@@ -375,7 +382,7 @@ class GameScene extends Phaser.Scene {
         this.plats = this.plats.filter(pl => !pl.gone && !(pl.dead && !pl.spr?.active));
         for (const it of this.items) if (!it.dead && (it.pl.gone || it.pl.y > bottom)) { it.dead = true; it.spr.destroy(); }
         this.items = this.items.filter(it => !it.dead);
-        for (const f of this.foes) if (!f.dead && f.y > bottom + 60) { f.dead = true; f.spr.destroy(); if (f.cloud) f.cloud.destroy(); }
+        for (const f of this.foes) if (!f.dead && f.y > bottom + 60) { f.dead = true; f.spr.destroy(); f.rim.destroy(); if (f.cloud) f.cloud.destroy(); }
         this.foes = this.foes.filter(f => !f.dead || f.spr.active);
     }
 

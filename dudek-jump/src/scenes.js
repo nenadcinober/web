@@ -28,6 +28,7 @@ class TitleScene extends Phaser.Scene {
         this.ctrl = new Controller(this);
         setupCamera(this).setScroll(0, START_SCROLL);
         this.scenery = new Scenery(this);
+        this.scenery.haze.setAlpha(0); // no boards to pick out here: show the village in full colour
         const ui = o => o.setScrollFactor(0).setDepth(60);
 
         // the title, letter by letter in folk colours, each one bobbing like it's on a spring

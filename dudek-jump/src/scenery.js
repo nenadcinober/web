@@ -75,6 +75,8 @@ class Scenery {
         const layer = (key, f, bottom, depth) => scene.add.image(0, bottom + START_SCROLL * f, key).setScale(TS).setOrigin(0, 1).setScrollFactor(1, f).setDepth(depth);
         this.land = [layer('gore', 0.15, 660, 4), layer('brda', 0.3, 780, 4), layer('drava', 0.55, 800, 4)];
         this.buildVillage(layer('selo', 1, 90 - START_SCROLL, 5));
+        this.haze = layer('izmaglica', 0.3, 970, 6).setScale(VW / 16 * TS, TS);
+        this.land.push(this.haze);
         scene.add.image(0, 0, 'papir').setScale(TS).setOrigin(0).setScrollFactor(0).setDepth(50);
         this.update(START_SCROLL, 0);
     }
@@ -122,7 +124,7 @@ class Scenery {
         const [top, hor] = skyAt(m);
         this.sky.clear().fillGradientStyle(top, top, hor, hor, 1).fillRect(0, 0, VW, VH);
 
-        const dusk = ramp(m, 850, 1200), night = ramp(m, 1100, 1700), dim = 1 - ramp(m, 1250, 1650);
+        const dusk = ramp(m, 850, 1200), night = this.night = ramp(m, 1100, 1700), dim = 1 - ramp(m, 1250, 1650);
         const tint = mixColor(mixColor(0xffffff, 0xffc8b0, dusk), 0x7c78c0, night);
         for (const c of this.clouds) {
             c.x = wrap(c.bx + t * c.v, VW + 320) - 160;

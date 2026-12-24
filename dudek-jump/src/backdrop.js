@@ -530,6 +530,8 @@ const Backdrop = (() => {
         sheet(scene, 'lasta', STEPS, 36, 24, (x, f, i) => { x.translate(1, 1); swallow(x, i); });
         image(scene, 'dim', 32, 32, x => { glow(x, 16, 16, 15, 'rgba(255,255,255,0.85)'); });
         for (let i = 0; i < CLOUDS; i++) image(scene, 'oblak' + i, 200 + i * 20, 108 + (i % 3) * 14, (x, w, h) => cloud(x, w, h, 7 + i * 5));
+        // morning haze over the land, so that the boards in front of it are easy to tell apart
+        image(scene, 'izmaglica', 16, 700, (x, w, h) => { x.fillStyle = grad(x, 0, 0, 0, 200, 'rgba(232,242,244,0)', 'rgba(232,242,244,0.5)', 'rgba(232,242,244,0.56)'); x.fillRect(0, 0, w, h); });
         image(scene, 'potezi', VW, VH, strokes);
         image(scene, 'zvijezde', VW, 900, stars);
         image(scene, 'zvijezda', 40, 40, x => { glow(x, 20, 20, 19, 'rgba(255,240,180,0.8)', 'rgba(255,240,180,0)'); paint(x, starPath(20, 20, 17, 4, 0.16), '#fffdf0', 0); });
