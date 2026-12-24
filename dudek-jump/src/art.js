@@ -460,11 +460,9 @@ const Art = (() => {
         solid(x, heartPath(20, 21, 18), '#dc1f2c', 2.2, 3, 0.3, 0.35);
         x.strokeStyle = '#fff4dc';
         const p = heartPath(20, 21, 14.6);
-        x.setLineDash([0.1, 3.1]); x.lineWidth = 2.2; x.stroke(p); x.setLineDash([]);
-        curve(x, 'M10 13q3 -5 6 0q-3 4 -6 0M30 13q-3 -5 -6 0q3 4 6 0', 1.2, '#fff4dc');
+        x.setLineDash([0.1, 3.6]); x.lineWidth = 1.7; x.stroke(p); x.setLineDash([]);
         for (const [a, b] of [[8.5, 19], [31.5, 19], [15.5, 30], [24.5, 30]]) leaf(x, a, b, 5, 1.8, a < 20 ? 0.6 : 2.5, '#6cc04a', 0.5);
         flower(x, 20, 21, 6.6, '#fbf4e2', '#f6c42c', 6);
-        oval(x, 9.8, 11.4, 3, 1.7, 'rgba(255,255,255,0.65)', 0, INK, -0.7);
     }
     function apple(x) {
         solid(x, P('M10 7.5Q5 4.5 2.4 9Q0.6 16 6 20.4Q8 21.6 10 20.4Q12 21.6 14 20.4Q19.4 16 17.6 9Q15 4.5 10 7.5Z'), '#e23028', 1.7, 2, 0.3, 0.35);
