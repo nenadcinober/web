@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-A personal static website (cinober.com, CNAME → www.cinober.com) styled as a Linux terminal. No build system, no package.json, no tests, no framework — plain HTML/CSS/JS. To preview locally, open `index.html` or serve the directory with any static server (note: the Cloudflare Worker's CORS allows `localhost` origins, so API calls work from a local server but not from a `file://` page).
+A personal static website (cinober.com, CNAME → www.cinober.com) painted in the Hlebine style of the games. No build system, no package.json, no tests, no framework — plain HTML/CSS/JS. To preview locally, open `index.html` or serve the directory with any static server (note: the Cloudflare Worker's CORS allows `localhost` origins, so API calls work from a local server but not from a `file://` page).
 
 ## Deployment
 
@@ -15,7 +15,7 @@ A personal static website (cinober.com, CNAME → www.cinober.com) styled as a L
 
 Two halves that must stay contract-compatible:
 
-1. **Frontend** (`index.html` + `script.js` + `styles.css`): renders a terminal prompt (`ai@cinober:~$`). Whatever the user types is sent as a free-text query to the Worker (`?source=<text>`), which answers via Gemini. Above the prompt are three live status lines:
+1. **Frontend** (`index.html` + `script.js` + `styles.css`): a gallery of the games, four live boards and a question box. Its pictures in `images/home/` are painted by `paint.js` there, with the brushes, motifs and figures of `double-dragon2/`: open `images/home/paint.html` from a local server in Chrome or Edge, click a name to save that picture, then bump `styles.css?v=`. The signs and boards are nine-slices (`border-image`), so keep the slice numbers in `styles.css` in step with `paint.js`. Whatever the user types is sent as a free-text query to the Worker (`?source=<text>`), which answers via Gemini. The live boards are:
    - S&P 500 price + 5-day change — fetched through the Worker (`?cmd=sp500`, `?cmd=sp500history`) to avoid CORS/rate limits. When the Worker has no history (Cboe refuses it), the page works the change out from Binance's `SPYUSDT` contract.
    - Bitcoin price + 5-day change — fetched directly from the Binance public API (no proxy needed).
    - Hajduk Split next-match countdown — fetched through the Worker (`?cmd=hajduk`), which proxies TheSportsDB's free `eventsnext` API (team 134019, edge-cached 1 h) and returns `{ opponent, timestamp, home, type, kickoff }` for the next upcoming game.
@@ -26,7 +26,7 @@ Two halves that must stay contract-compatible:
 
 **Leaderboards** (`leaderboard.js` at the root, loaded as `../leaderboard.js` by Gruntovec Run, Commando, Dupli Zmaj II, Dudek Jump, Yie Ar Kung-Fu, Super Draž and Sraz): daily, monthly, yearly and all-time top-10 boards per game, in Croatian calendar time. Each game calls `Leaderboard.start(game)` when a new run starts (it fetches a signed run token) and `Leaderboard.gameOver({ game, score, name? })` at the end of a run; if the score makes a board it asks for a name (remembered in `localStorage`, `cinober.leaderboard.name`) and posts it. `Leaderboard.button(game, title)` adds the corner "🏆 Ljestvica" button. The Worker serves `POST ?cmd=start`, `GET ?cmd=scores&game=<id>` and `POST ?cmd=score` from a D1 database bound as `DB` (the `scores` table creates itself) and needs a `LEADERBOARD_SECRET` Worker secret to sign run tokens (HMAC). A score is accepted only with a valid token for that game, at most `uses` times per token, if it is no more than `base + rate × seconds since the token` and `max` from `LB_GAMES`, and if it makes today's top 10. A new game must be added to `LB_GAMES` with limits worked out from its scoring. To test against a local `wrangler dev`, set `localStorage['cinober.leaderboard.api']` to its URL.
 
-Contract coupling to watch: `script.js` reads `history[5].close` as the close 5 trading days back, so the Worker must keep returning history newest-first; the prompt HTML string is duplicated in three places in `script.js`.
+Contract coupling to watch: `script.js` reads `history[5].close` as the close 5 trading days back, so the Worker must keep returning history newest-first.
 
 ## Unrelated content in the repo
 
