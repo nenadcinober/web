@@ -25,12 +25,15 @@ const OFF_ROAD_DECEL = -MAX_SPEED / 2;
 const OFF_ROAD_LIMIT = MAX_SPEED / 4;
 const CENTRIFUGAL = 0.36;
 const SPRITE_SCALE = 0.3 / 80;
+const SPRITE_PX = W / 2 * SPRITE_SCALE * ROAD_WIDTH; // screen units per world unit of width, at scale 1
+const INK = Brush.INK, INK_HEX = parseInt(INK.slice(1), 16);
 const TOP_KMH = 64;
 const START_TIME = 34;
 
 const HILLS_Y = 226;
 const FIELDS_Y = 252;
-const FOG = 0xd4e6ee;
+// The dial keeps clear of the leaderboard button in the corner of the page.
+const DIAL_X = W - 104, DIAL_Y = H - 172, ROUTE_X = 12, ROUTE_Y = H - 274;
 
 const PLACES = ['Gruntovec', 'Hlebine', 'Molve', 'Đurđevac', 'Virje', 'Novigrad', 'Koprivnica'];
 // Each stage is a little harder than the one before: less spare time at its checkpoint
@@ -50,17 +53,6 @@ const TRAFFIC = [
   { key: 'fico', min: 0.35, max: 0.5 },
   { key: 'fico2', min: 0.35, max: 0.5 },
 ];
-const PALETTES = {
-  green: {
-    light: { road: 0x6c6c6c, grass: 0x6cae3f, rumble: 0xf2f2f2, lane: 0xf2f2f2 },
-    dark: { road: 0x6c6c6c, grass: 0x5d9f35, rumble: 0xc62828 },
-  },
-  sand: {
-    light: { road: 0x747068, grass: 0xdcc88e, rumble: 0xf2f2f2, lane: 0xf2f2f2 },
-    dark: { road: 0x747068, grass: 0xcfb97c, rumble: 0xc62828 },
-  },
-};
-
 const LINES = {
   crash: [['regica', 'Joj, Dudek! Pazi kam voziš!'], ['regica', 'Dudek, bu nas Bog kaznil!'], ['regica', 'Kola buš razbil, Dudek!'],
     ['regica', 'Polako, jajca se bu potrla!'], ['regica', 'Joj meni, zakaj sam se za tebe vudala!'],
@@ -93,33 +85,74 @@ function project(p, camX, camY, camZ) {
   p.camera.y = (p.world.y || 0) - camY;
   p.camera.z = (p.world.z || 0) - camZ;
   p.screen.scale = CAMERA_DEPTH / p.camera.z;
-  p.screen.x = Math.round(W / 2 + p.screen.scale * p.camera.x * W / 2);
-  p.screen.y = Math.round(H / 2 - p.screen.scale * p.camera.y * H / 2);
-  p.screen.w = Math.round(p.screen.scale * ROAD_WIDTH * W / 2);
+  const pixel = v => Math.round(v * RES) / RES;
+  p.screen.x = pixel(W / 2 + p.screen.scale * p.camera.x * W / 2);
+  p.screen.y = pixel(H / 2 - p.screen.scale * p.camera.y * H / 2);
+  p.screen.w = pixel(p.screen.scale * ROAD_WIDTH * W / 2);
 }
 
-function quad(g, x1, y1, x2, y2, x3, y3, x4, y4, color) {
-  g.fillStyle(color, 1);
-  g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.lineTo(x3, y3); g.lineTo(x4, y4); g.closePath();
-  g.fillPath();
+function mixColor(a, b, t) {
+  const f = s => Math.round(((a >> s) & 255) + (((b >> s) & 255) - ((a >> s) & 255)) * t);
+  return (f(16) << 16) | (f(8) << 8) | f(0);
 }
 
-function drawSegment(g, x1, y1, w1, x2, y2, w2, fog, color) {
-  const r1 = w1 / Math.max(6, 2 * LANES), r2 = w2 / Math.max(6, 2 * LANES);
-  const l1 = w1 / Math.max(32, 8 * LANES), l2 = w2 / Math.max(32, 8 * LANES);
-  g.fillStyle(color.grass, 1);
+function quad(g, x1, y1, x2, y2, x3, y3, x4, y4, color, alpha = 1) {
+  g.fillStyle(color, alpha);
+  g.fillTriangle(x1, y1, x2, y2, x3, y3);
+  g.fillTriangle(x1, y1, x3, y3, x4, y4);
+}
+
+// One strip of the world: fields, verge, the embroidered kerb, the road and what lies on it.
+function drawSegment(g, seg, look, clock) {
+  const { x: x1, y: y1, w: w1 } = seg.p1.screen, { x: x2, y: y2, w: w2 } = seg.p2.screen;
+  const sand = seg.zone === 'sand', pair = sand ? look.sand : look.grass, odd = seg.band;
+  // a band across the road between two distances from its middle, in half road widths
+  const band = (a, b, color, alpha) => quad(g, x1 + w1 * a, y1, x1 + w1 * b, y1, x2 + w2 * b, y2, x2 + w2 * a, y2, color, alpha);
+  const near = w1 > 26, close = w1 > 90;
+  g.fillStyle(pair[odd], 1);
   g.fillRect(0, y2, W, y1 - y2 + 1);
-  quad(g, x1 - w1 - r1, y1, x1 - w1, y1, x2 - w2, y2, x2 - w2 - r2, y2, color.rumble);
-  quad(g, x1 + w1 + r1, y1, x1 + w1, y1, x2 + w2, y2, x2 + w2 + r2, y2, color.rumble);
-  quad(g, x1 - w1, y1, x1 + w1, y1, x2 + w2, y2, x2 - w2, y2, color.road);
-  if (color.lane) {
-    const lw1 = w1 * 2 / LANES, lw2 = w2 * 2 / LANES;
-    let lx1 = x1 - w1 + lw1, lx2 = x2 - w2 + lw2;
-    for (let lane = 1; lane < LANES; lane++, lx1 += lw1, lx2 += lw2) {
-      quad(g, lx1 - l1 / 2, y1, lx1 + l1 / 2, y1, lx2 + l2 / 2, y2, lx2 - l2 / 2, y2, color.lane);
+
+  for (const side of [-1, 1]) {
+    const f = side < 0 ? seg.fieldL : seg.fieldR;
+    if (!f) continue;
+    // far enough to run off the screen at any distance
+    const edge = side < 0 ? 0 : W, from = x1 + w1 * f.off * side, from2 = x2 + w2 * f.off * side;
+    if (side < 0 ? Math.max(from, from2) <= 0 : Math.min(from, from2) >= W) continue;
+    const c = f.water ? mixColor(0x6cbcec, look.sky[1], 0.45) : look.crops[f.crop];
+    quad(g, edge, y1, from, y1, from2, y2, edge, y2, f.water || !odd ? c : mixColor(c, INK_HEX, 0.07));
+    if (near) {
+      const m = f.off * side;
+      if (f.water) {
+        band(m, m + side * 0.16, 0xf4e4b0);
+        if ((seg.index + Math.floor(clock * 3)) % 5 === 0) band(m + side * (0.7 + seg.index % 3), m + side * (1.7 + seg.index % 3), 0xffffff, 0.5);
+      } else {
+        for (let k = 1; k < 7; k++) band(m + side * k * 0.55, m + side * (k * 0.55 + 0.09), mixColor(c, INK_HEX, 0.28));
+        if (seg.index === f.end) band(m, m + side * 8, mixColor(c, INK_HEX, 0.55));
+      }
+      band(m - side * 0.03, m, INK_HEX, 0.8);
     }
   }
-  if (fog < 1) { g.fillStyle(FOG, 1 - fog); g.fillRect(0, y2, W, y1 - y2 + 1); }
+
+  const road = seg.line ? 0xf8f0dc : odd ? 0x8c8494 : 0x938b9a;
+  const r = 1 + 1 / 6;
+  if (near) { band(-r - 0.16, -r, mixColor(pair[odd], 0xd8a868, 0.55)); band(r, r + 0.16, mixColor(pair[odd], 0xd8a868, 0.55)); }
+  const kerb = odd ? 0xe0302a : 0xfff6e0;
+  const asphalt = mixColor(road, look.tint, 0.12);
+  band(-1, 1, asphalt);
+  for (const s of [-1, 1]) { band(s, s * 1.022, INK_HEX); band(s * 1.022, s * r, kerb); band(s * r, s * (r + 0.022), INK_HEX); }
+  if (close && !odd && seg.index % 3 === 1) { // a red stitch on every white stone of the kerb
+    const xm = (x1 + x2) / 2, ym = (y1 + y2) / 2, wm = (w1 + w2) / 2;
+    for (const s of [-1, 1]) { const c = xm + s * wm * (1 + r) / 2, d = wm * 0.045; quad(g, c - d, ym, c, y2, c + d, ym, c, y1, 0xe0302a); }
+  }
+  if (seg.line) { // chequers across the road under a gate
+    const cells = 16;
+    for (let k = seg.index % 2; k < cells; k += 2) band(-1 + k * 2 / cells, -1 + (k + 1) * 2 / cells, INK_HEX);
+  } else {
+    if (near) for (let lane = -1; lane <= 1; lane++) for (const s of [-1, 1]) { const m = lane * 2 / LANES + s * 0.13; band(m - 0.045, m + 0.045, mixColor(asphalt, 0x6c6478, 0.24)); } // worn by wheels
+    if (close) for (const m of seg.marks) band(m.at - m.w, m.at + m.w, mixColor(asphalt, m.color, 0.55));
+    if (!odd) for (const m of [-1 / LANES, 1 / LANES]) band(m - 0.021, m + 0.021, 0xfff6e0);
+  }
+  if (seg.fog < 0.995) { g.fillStyle(look.fog, 1 - seg.fog); g.fillRect(0, y2, W, y1 - y2 + 1); }
 }
 
 // ---------------------------------------------------------------- the road from Gruntovec to Koprivnica
@@ -137,13 +170,14 @@ class Track {
   findSegment(z) { return this.segments[Math.floor(z / SEGMENT_LENGTH) % this.segments.length]; }
 
   addSegment(curve, y) {
-    const n = this.segments.length, pal = PALETTES[this.zone];
+    const n = this.segments.length;
     this.segments.push({
       index: n,
       p1: { world: { y: this.lastY(), z: n * SEGMENT_LENGTH }, camera: {}, screen: {} },
       p2: { world: { y, z: (n + 1) * SEGMENT_LENGTH }, camera: {}, screen: {} },
       curve, sprites: [], cars: [], clip: 0, fog: 1, looped: false,
-      color: Math.floor(n / RUMBLE_LENGTH) % 2 ? pal.dark : pal.light,
+      zone: this.zone, band: Math.floor(n / RUMBLE_LENGTH) % 2, line: false, decor: [], fieldL: null, fieldR: null,
+      marks: n * 7 % 5 ? [] : [{ at: Math.sin(n * 12.9) * 0.9, w: 0.012 + (n % 7) * 0.004, color: n % 3 ? 0x5a5266 : 0xb8b0bc }],
     });
   }
 
@@ -186,9 +220,7 @@ class Track {
     this.addRoad(0, 420, 0, 0, 0);
     this.length = this.segments.length * SEGMENT_LENGTH;
     for (const n of [12, ...this.stageEnds]) {
-      for (const k of [n, n + 1]) {
-        this.segments[k].color = Object.assign({}, this.segments[k].color, { road: 0xf4f4f4, rumble: 0xf4f4f4, lane: null });
-      }
+      for (const k of [n, n + 1]) this.segments[k].line = true;
     }
   }
 
@@ -259,6 +291,52 @@ class Track {
     });
   }
 
+  // What only the eye meets: crops in the fields, tufts on the verge, crowds at the gates. It has
+  // a dice of its own and nothing the race depends on is touched, so none of it can be run into.
+  dress(rng) {
+    const segs = this.segments;
+    const add = (n, key, offset) => { if (n >= 0 && n < segs.length) segs[n].decor.push({ source: SPR[key], offset, pick: Math.floor(rng() * 60) }); };
+    const side = () => (rng() < 0.5 ? -1 : 1);
+    for (const seg of segs) for (const sp of seg.sprites) sp.pick = Math.floor(rng() * 60);
+
+    for (const key of ['fieldL', 'fieldR']) {
+      let crop = 0;
+      for (let n = 0; n < segs.length;) {
+        const len = 24 + Math.floor(rng() * 50), off = 2.8 + rng() * 0.5;
+        crop = (crop + 1 + Math.floor(rng() * 4)) % 5;
+        const field = { crop, off, end: n + len - 1 };
+        for (let k = n; k < Math.min(segs.length, n + len); k++) if (segs[k].zone === 'green') segs[k][key] = field;
+        n += len;
+      }
+    }
+    STAGES.forEach((st, i) => {
+      const s = st.start, e = this.stageEnds[i];
+      if (st.theme === 'drava') { // the river keeps the road company
+        const river = { water: true, off: 4.6 };
+        for (let n = s + 90; n < e - 230; n++) segs[n].fieldL = river;
+        for (let n = s + 90; n < e - 230; n += 3) if (rng() < 0.6) add(n, 'trska', -4.1 - rng() * 0.5);
+      }
+      for (let n = s; n < e; n++) {
+        const sand = segs[n].zone === 'sand';
+        for (const q of [-1, 1]) if (rng() < (sand ? 0.3 : 0.62)) add(n, sand ? 'suha' : 'trava', q * (1.24 + rng() * rng() * 2.2));
+      }
+      for (let n = s + 40; n < e - 220; n += 30 + Math.floor(rng() * 50)) {
+        if (segs[n].zone === 'sand') continue;
+        const what = st.theme === 'drava' ? 'roda' : st.theme === 'pijesci' ? 'bundeve' : ['strasilo', 'roda', 'bundeve'][Math.floor(rng() * 3)];
+        add(n, what, side() * (3.4 + rng() * 0.8));
+      }
+      add(e - 8, 'puk', -2.1); add(e - 5, 'puk', 2.1);
+    });
+    add(9, 'puk', -1.6); add(16, 'puk', 1.7);
+    // the fair itself, beyond the last gate
+    const f = this.finishIndex;
+    for (let n = 6; n < 150; n += 9) for (const q of [-1, 1]) {
+      add(f + n, 'stand', q * (1.5 + rng() * 0.3));
+      add(f + n + 4, 'puk', q * (1.35 + rng() * 0.3));
+      add(f + n + 2, 'stand', q * (3.2 + rng()));
+    }
+  }
+
   clearCars() {
     this.cars = [];
     for (const seg of this.segments) seg.cars = [];
@@ -298,20 +376,29 @@ class RaceScene extends Phaser.Scene {
   constructor() { super('race'); }
 
   create() {
-    buildTextures(this);
+    this.cameras.main.setOrigin(0, 0).setZoom(RES);
     this.track = new Track();
     this.track.build(1975);
     this.track.decorate(mulberry32(2024));
+    this.track.dress(mulberry32(77));
 
-    this.add.image(0, 0, 'bg_sky').setOrigin(0).setDepth(0);
-    this.clouds = this.add.tileSprite(0, 30, W, 260, 'bg_clouds').setOrigin(0).setDepth(1);
-    this.hills = this.add.tileSprite(0, HILLS_Y, W, 200, 'bg_hills').setOrigin(0).setDepth(2);
-    this.fields = this.add.tileSprite(0, FIELDS_Y, W, 170, 'bg_fields').setOrigin(0).setDepth(3);
-    this.ground = this.add.rectangle(0, FIELDS_Y + 165, W, H, FOG).setOrigin(0).setDepth(3);
+    this.skyG = this.add.graphics().setDepth(0);
+    this.stars = this.picture(0, 0, 'zvijezde', 0.5).setOrigin(0);
+    this.sunGlow = this.picture(0, 0, 'sjaj', 0.6).setAlpha(0.8);
+    this.sunRays = this.picture(0, 0, 'zrake', 0.7).setScale(0.72 * TS);
+    this.sun = this.picture(0, 0, 'sunce', 0.8).setScale(0.72 * TS);
+    this.picture(0, 0, 'potezi', 0.9).setOrigin(0);
+    const pair = (key, depth) => [0, 1].map(() => this.picture(0, 0, key, depth).setOrigin(0));
+    this.clouds = pair('oblaci', 1);
+    this.birds = [0, 1, 2, 3].map(i => this.picture(200 - i * 44, 0, 'lasta0', 1.5));
+    this.lands = STAGES.map((st, i) => ({ hills: pair('brda' + i, 2 + i * 0.01), fields: pair('obzor' + i, 3 + i * 0.01) }));
     this.roadG = this.add.graphics().setDepth(5);
-    this.pool = Array.from({ length: 320 }, () => this.add.image(-999, -999, 'topola').setOrigin(0).setVisible(false));
-    this.playerImg = this.add.image(W / 2, H, 'player0').setOrigin(0.5, 1);
+    this.pool = [];
+    this.playerImg = this.add.image(W / 2, H, SPR.player0.tex[0][0]).setOrigin(0.5, 1);
+    this.dust = Array.from({ length: 26 }, () => ({ life: 0, img: this.add.image(0, 0, 'prasina').setVisible(false) }));
+    this.dustDue = 0;
     this.hudG = this.add.graphics().setDepth(900);
+    this.view = 0; this.clock = 0; this.wind = 0; this.stage = 0;
 
     this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,UP,DOWN,A,D,W,S,Z,X,SPACE,ENTER,M,P');
     this.input.keyboard.on('keydown', () => Sound.init());
@@ -334,53 +421,56 @@ class RaceScene extends Phaser.Scene {
 
   text(x, y, s, size, color, ox = 0, oy = 0, extra = {}) {
     return this.add.text(x, y, s, Object.assign({
-      fontFamily: FONT, fontSize: size + 'px', color, stroke: '#1a0f08', strokeThickness: Math.max(3, size / 8),
+      fontFamily: FONT, fontSize: size + 'px', color, stroke: INK, strokeThickness: Math.max(3, size / 6), resolution: RES,
     }, extra)).setOrigin(ox, oy).setDepth(960);
   }
 
+  picture(x, y, key, depth) { return this.add.image(x, y, key).setScale(TS).setDepth(depth); }
+
   createHud() {
-    const bar = this.add.rectangle(0, 0, W, 66, 0x000000, 0.35).setOrigin(0).setDepth(950);
-    const vez = this.add.tileSprite(0, 66, W, 12, 'vez').setOrigin(0).setDepth(950).setTileScale(0.5);
-    this.txtScoreLbl = this.text(18, 6, 'BODOVI', 16, '#ffd23f');
-    this.txtScore = this.text(18, 24, '0', 32, '#ffffff');
-    this.txtTimeLbl = this.text(W / 2, 4, 'VREME', 16, '#ffd23f', 0.5, 0);
-    this.txtTime = this.text(W / 2, 18, '0', 46, '#ffd23f', 0.5, 0, { stroke: '#7a0d0d', strokeThickness: 7 });
-    this.txtStageLbl = this.text(W - 18, 6, 'DIONICA 1/4', 16, '#ffd23f', 1, 0);
-    this.txtStage = this.text(W - 18, 26, '', 26, '#ffffff', 1, 0);
-    this.txtSpeed = this.text(W - 24, H - 86, '0', 52, '#ffffff', 1, 0);
-    this.txtKmh = this.text(W - 24, H - 30, 'km/h', 18, '#ffd23f', 1, 0);
-    this.txtMusic = this.text(18, H - 98, '♪ M', 14, '#f3ead2', 0, 0, { fontFamily: 'Arial, sans-serif' });
-    this.routeLabels = PLACES.map(p => this.text(0, H - 34, p, 13, '#f3ead2', 0.5, 0, { fontFamily: 'Arial, sans-serif', strokeThickness: 3 }));
-    this.hudItems = [bar, vez, this.txtScoreLbl, this.txtScore, this.txtTimeLbl, this.txtTime, this.txtStageLbl,
+    const plain = { strokeThickness: 0 };
+    const bar = this.picture(0, 0, 'h_traka', 950).setOrigin(0);
+    const dial = this.picture(DIAL_X, DIAL_Y, 'h_brzina', 890);
+    const route = this.picture(ROUTE_X, ROUTE_Y, 'h_put', 890).setOrigin(0);
+    this.txtScoreLbl = this.text(28, 31, 'BODOVI', 15, '#c8261e', 0, 0.5, plain);
+    this.txtScore = this.text(252, 31, '0', 29, INK, 1, 0.5, plain);
+    this.txtTime = this.text(512, 51, '0', 38, INK, 0.5, 0.5, plain);
+    this.txtStageLbl = this.text(996, 20, 'DIONICA 1/6', 14, '#c8261e', 1, 0.5, plain);
+    this.txtStage = this.text(996, 39, '', 20, INK, 1, 0.5, plain);
+    this.txtSpeed = this.text(DIAL_X, DIAL_Y - 6, '0', 42, INK, 0.5, 0.5, plain);
+    this.txtKmh = this.text(DIAL_X, DIAL_Y + 24, 'km/h', 15, '#c8261e', 0.5, 0.5, plain);
+    this.txtMusic = this.text(ROUTE_X + 12, ROUTE_Y - 28, '♪ M', 18, '#fff6e0');
+    this.routeLabels = PLACES.map(p => this.text(0, 0, p, 14, INK, 0, 0.5, plain));
+    this.hudItems = [bar, dial, route, this.txtScoreLbl, this.txtScore, this.txtTime, this.txtStageLbl,
       this.txtStage, this.txtSpeed, this.txtKmh, this.txtMusic, ...this.routeLabels];
 
-    this.msgBig = this.text(W / 2, 250, '', 76, '#ffd23f', 0.5, 0.5, { stroke: '#7a0d0d', strokeThickness: 9 }).setDepth(970);
-    this.msgSmall = this.text(W / 2, 322, '', 30, '#ffffff', 0.5, 0.5).setDepth(970);
-    this.txtPause = this.text(W / 2, H / 2, 'PAUZA', 80, '#ffffff', 0.5, 0.5).setDepth(990).setVisible(false);
-    this.bubbleText = this.add.text(0, 0, '', {
-      fontFamily: 'Arial, sans-serif', fontSize: '19px', fontStyle: 'bold', color: '#222', align: 'center', wordWrap: { width: 260 },
-    }).setDepth(905).setVisible(false);
+    this.msgBig = this.text(W / 2, 250, '', 70, '#ffd43a', 0.5, 0.5).setDepth(970);
+    this.msgSmall = this.text(W / 2, 318, '', 28, '#fff8e4', 0.5, 0.5).setDepth(970);
+    this.txtPause = this.text(W / 2, H / 2, 'PAUZA', 80, '#fff8e4', 0.5, 0.5).setDepth(990).setVisible(false);
+    this.bubbleText = this.text(0, 0, '', 19, INK, 0, 0, { strokeThickness: 0, align: 'center', wordWrap: { width: 270 } })
+      .setDepth(905).setVisible(false);
   }
 
   createTitle() {
-    const c = this.add.container(0, 0).setDepth(980);
-    const g = this.add.graphics();
-    g.fillStyle(0x1a0f08, 0.66); g.fillRoundedRect(W / 2 - 400, 96, 800, 470, 18);
-    g.lineStyle(4, 0xffd23f, 0.9); g.strokeRoundedRect(W / 2 - 400, 96, 800, 470, 18);
-    const vez1 = this.add.tileSprite(W / 2 - 380, 114, 760, 18, 'vez').setOrigin(0).setTileScale(0.75);
-    const vez2 = this.add.tileSprite(W / 2 - 380, 530, 760, 18, 'vez').setOrigin(0).setTileScale(0.75);
-    const title = this.text(W / 2, 190, 'GRUNTOVEC RUN', 92, '#ffd23f', 0.5, 0.5, { stroke: '#b71c1c', strokeThickness: 10 });
-    const sub = this.text(W / 2, 262, 'Dudek i Regica jure na kolima na veliki sajam v Koprivnicu!', 24, '#ffffff', 0.5, 0.5,
-      { fontFamily: 'Arial, sans-serif', fontStyle: 'bold' });
-    const route = this.text(W / 2, 300, PLACES.join('  →  '), 22, '#ffe08a', 0.5, 0.5);
-    const help = this.text(W / 2, 372,
-      '←  →   upravljanje        ↑ / Z   dijo! (brže)        ↓ / X   koči\nM   muzika        P   pauza', 19, '#f3ead2', 0.5, 0.5,
-      { fontFamily: 'Arial, sans-serif', align: 'center', lineSpacing: 10 });
-    this.titleBest = this.text(W / 2, 436, '', 20, '#ffd23f', 0.5, 0.5);
-    const press = this.text(W / 2, 486, 'Pritisni SPACE ili ENTER', 34, '#ffffff', 0.5, 0.5);
-    this.tweens.add({ targets: press, alpha: 0.25, duration: 650, yoyo: true, repeat: -1 });
-    this.tweens.add({ targets: title, scale: 1.04, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-    c.add([g, vez1, vez2, title, sub, route, help, this.titleBest, press]);
+    const c = this.add.container(0, 0).setDepth(980), plain = { strokeThickness: 0 };
+    // GRUNTOVEC over RUN, letter by letter, each one jolting as if it rode on the cart
+    Backdrop.LETTERS.forEach((ch, i) => {
+      const top = i < 9, x = top ? W / 2 + (i - 4) * 80 : W / 2 + (i - 10) * 84, y = top ? 84 : 178;
+      const l = this.picture(x, y, 'slovo' + i, 0).setScale((top ? 0.86 : 0.9) * TS).setAngle((i % 2 ? 1 : -1) * 4);
+      this.tweens.add({ targets: l, y: y - 9, angle: (i % 2 ? -1 : 1) * 2, duration: 300, yoyo: true, repeat: -1, ease: 'Quad.Out', delay: i * 70, repeatDelay: 500 });
+      c.add(l);
+    });
+    c.add(this.picture(W / 2, 258, 'h_natpis', 0));
+    c.add(this.picture(180, 632, 'h_upute', 0));
+    [['← →', 'upravljanje'], ['↑ / Z', 'dijo! (brže)'], ['↓ / X', 'koči'], ['M  ·  P', 'muzika · pauza']].forEach(([k, v], i) => {
+      const y = 580 + i * 36;
+      c.add([this.text(136, y, k, 19, '#c8261e', 1, 0.5, { stroke: '#c8261e', strokeThickness: 0.7 }), this.text(150, y, v, 18, INK, 0, 0.5, plain)]);
+    });
+    c.add(this.picture(848, 610, 'h_najbolji', 0));
+    this.titleBest = this.text(848, 610, '', 20, INK, 0.5, 0.5, { strokeThickness: 0, align: 'center', wordWrap: { width: 240 } });
+    const press = this.text(W / 2, 462, 'Pritisni SPACE ili ENTER', 34, '#fff8e4', 0.5, 0.5);
+    this.tweens.add({ targets: press, alpha: 0.3, duration: 650, yoyo: true, repeat: -1 });
+    c.add([this.titleBest, press]);
     this.titleC = c;
   }
 
@@ -404,7 +494,7 @@ class RaceScene extends Phaser.Scene {
     this.position = 0; this.playerX = 0; this.speed = MAX_SPEED * 0.3; this.stage = 0;
     this.track.clearCars();
     this.titleC.setVisible(true);
-    this.titleBest.setText(this.best ? `Najbolji rezultat: ${this.best}` : 'Stigni do sajma prije nego vreme istekne!');
+    this.titleBest.setText(this.best ? `Najbolji rezultat:\n${this.best}` : 'Stigni do sajma prije nego vreme istekne!');
     this.msgBig.setVisible(false); this.msgSmall.setVisible(false);
     this.bubble.t = 0;
     this.paused = false; this.txtPause.setVisible(false);
@@ -454,7 +544,7 @@ class RaceScene extends Phaser.Scene {
       this.acc += dt;
       while (this.acc >= STEP) { this.tick(STEP); this.acc -= STEP; }
     }
-    this.renderWorld();
+    this.renderWorld(this.paused ? 0 : dt);
     this.renderHud(this.paused ? 0 : dt);
   }
 
@@ -649,21 +739,76 @@ class RaceScene extends Phaser.Scene {
 
   // ------------------------------------------------ rendering
 
-  drawSprite(idx, sprite, scale, destX, destY, offX, offY, clipY, depth) {
-    if (idx >= this.pool.length) return false;
-    const k = W / 2 * SPRITE_SCALE * ROAD_WIDTH;
-    const destW = sprite.w * scale * k, destH = sprite.h * scale * k;
-    destX += destW * offX; destY += destH * offY;
+  // sprite is an entry of SPR; pic says which of its pictures to show. Only the look depends on
+  // it: the collisions go by the entry's width.
+  drawSprite(idx, sprite, pic, scale, destX, destY, offX, clipY, flip, tint, alpha) {
+    const destW = sprite.w * scale * SPRITE_PX, destH = sprite.h * scale * SPRITE_PX;
+    destX += destW * offX; destY -= destH;
     const clipH = clipY ? Math.max(0, destY + destH - clipY) : 0;
     if (clipH >= destH || destW < 0.5 || destX > W || destX + destW < 0 || destY > H) return false;
+    if (idx >= this.pool.length) this.pool.push(this.add.image(-999, -999, 'prasina').setOrigin(0).setDepth(10 + idx * 0.01));
+    const levels = sprite.tex[pic];
+    const key = levels[U.limit(Math.floor(Math.log2(sprite.width / (destW * RES))), 0, levels.length - 1)];
     const img = this.pool[idx];
-    if (img.texture.key !== sprite.key) img.setTexture(sprite.key);
-    img.setCrop(0, 0, img.width, img.height * (1 - clipH / destH));
-    img.setPosition(destX, destY).setDisplaySize(destW, destH).setDepth(depth).setVisible(true);
+    if (img.texture.key !== key) img.setTexture(key);
+    img.setFlipX(flip);
+    if (clipH > 0) img.setCrop(0, 0, img.width, img.height * (1 - clipH / destH));
+    else if (img.isCropped) img.setCrop();
+    img.setPosition(destX, destY).setDisplaySize(destW, destH).setTint(tint).setAlpha(alpha).setVisible(true);
     return true;
   }
 
-  renderWorld() {
+  // The light changes at the checkpoints: view glides from one stage's look to the next.
+  updateLook(dt) {
+    const target = Math.min(this.stage, STAGES.length - 1);
+    if (this.view > target || this.state === 'title') this.view = target;
+    else this.view = Math.min(target, this.view + dt / 3);
+    const i = Math.floor(this.view), t = this.view - i;
+    const a = Backdrop.LOOKS[i], b = Backdrop.LOOKS[Math.min(i + 1, STAGES.length - 1)];
+    const mix = (p, q) => mixColor(p, q, t), all = k => a[k].map((c, n) => mix(c, b[k][n]));
+    const num = (p, q) => U.interpolate(p, q, t);
+    this.look = {
+      sky: all('sky'), grass: all('grass'), sand: all('sand'), crops: all('crops'),
+      fog: mix(a.fog, b.fog), tint: mix(a.tint, b.tint), cloud: mix(a.cloud, b.cloud), sunTint: mix(a.sunTint, b.sunTint),
+      sun: a.sun.map((v, n) => num(v, b.sun[n])), near: i, far: Math.min(i + 1, STAGES.length - 1), blend: t,
+      dusk: num(a.dusk || 0, b.dusk || 0),
+    };
+  }
+
+  renderSky(dt) {
+    const L = this.look, g = this.skyG;
+    g.clear();
+    // without WebGL there are no gradients, and the plain colour set before each one is what shows
+    [[0, 240], [240, 150]].forEach(([y, h], i) => {
+      const top = L.sky[i], low = L.sky[i + 1];
+      g.fillStyle(mixColor(top, low, 0.5), 1).fillGradientStyle(top, top, low, low, 1).fillRect(0, y, W, h);
+    });
+    g.fillStyle(L.fog, 1); g.fillRect(0, 390, W, H);
+    this.sunRays.rotation += dt * 0.05;
+    for (const o of [this.sunGlow, this.sunRays, this.sun]) o.setPosition(L.sun[0], L.sun[1]).setTint(L.sunTint);
+    this.stars.setAlpha(L.dusk);
+    this.wind = (this.wind + dt * 5) % Backdrop.LOOP;
+
+    const strip = (pair, offset, y, tint, alpha) => {
+      const x = -Math.round((((offset % 1) + 1) % 1) * Backdrop.LOOP * RES) / RES;
+      pair.forEach((img, n) => img.setPosition(x + n * Backdrop.LOOP, y).setTint(tint).setAlpha(alpha).setVisible(alpha > 0));
+    };
+    strip(this.clouds, this.skyOffset + this.wind / Backdrop.LOOP, 74, L.cloud, 1);
+    const py = U.limit(this.playerY, -10000, 10000);
+    this.lands.forEach((land, i) => {
+      // the coming look fades in over the old one, which stays solid behind it
+      const alpha = i === L.near ? 1 : i === L.far ? L.blend : 0;
+      strip(land.hills, this.hillOffset, HILLS_Y + py * 0.0025, 0xffffff, alpha);
+      strip(land.fields, this.treeOffset, FIELDS_Y + py * 0.004, 0xffffff, alpha);
+    });
+    this.birds.forEach((b, i) => {
+      b.x += dt * 34;
+      if (b.x > W + 60) b.x = -60 - i * 26;
+      b.setY(150 + i * 17 + Math.sin(this.clock * 1.3 + i) * 12).setTexture('lasta' + Math.floor(this.clock * 9 + i * 2) % 4).setAlpha(1 - L.dusk);
+    });
+  }
+
+  renderWorld(dt = 0) {
     const T = this.track, segs = T.segments, n = segs.length;
     const baseSegment = T.findSegment(this.position);
     const basePercent = U.percentRemaining(this.position, SEGMENT_LENGTH);
@@ -671,14 +816,10 @@ class RaceScene extends Phaser.Scene {
     const playerPercent = U.percentRemaining(this.position + PLAYER_Z, SEGMENT_LENGTH);
     const playerY = U.interpolate(playerSegment.p1.world.y, playerSegment.p2.world.y, playerPercent);
     this.playerY = playerY;
-
-    this.clouds.tilePositionX = this.skyOffset * 2048;
-    this.hills.tilePositionX = this.hillOffset * 2048;
-    this.fields.tilePositionX = this.treeOffset * 2048;
-    const py = U.limit(playerY, -10000, 10000);
-    this.hills.y = HILLS_Y + py * 0.0025;
-    this.fields.y = FIELDS_Y + py * 0.004;
-    this.ground.y = this.fields.y + 165;
+    this.clock += dt;
+    this.updateLook(dt);
+    this.renderSky(dt);
+    const look = this.look;
 
     const g = this.roadG;
     g.clear();
@@ -699,44 +840,64 @@ class RaceScene extends Phaser.Scene {
       visible.push(seg);
       maxy = seg.p2.screen.y;
     }
-    for (let i = visible.length - 1; i >= 0; i--) {
-      const seg = visible[i];
-      drawSegment(g, seg.p1.screen.x, seg.p1.screen.y, seg.p1.screen.w, seg.p2.screen.x, seg.p2.screen.y, seg.p2.screen.w, seg.fog, seg.color);
-    }
+    for (let i = visible.length - 1; i >= 0; i--) drawSegment(g, visible[i], look, this.clock);
 
-    let used = 0, depth = 10;
+    let used = 0;
     for (let i = DRAW_DISTANCE - 1; i > 0; i--) {
       const seg = segs[(baseSegment.index + i) % n];
+      // things at the edge of sight come out of the haze instead of popping up
+      const alpha = U.limit((DRAW_DISTANCE - i) / 90, 0, 1);
       for (const car of seg.cars) {
         const scale = U.interpolate(seg.p1.screen.scale, seg.p2.screen.scale, car.percent);
         const sx = U.interpolate(seg.p1.screen.x, seg.p2.screen.x, car.percent) + scale * car.offset * ROAD_WIDTH * W / 2;
         const sy = U.interpolate(seg.p1.screen.y, seg.p2.screen.y, car.percent);
-        if (this.drawSprite(used, car.sprite, scale, sx, sy, -0.5, -1, seg.clip, depth)) used++;
-        depth += 0.01;
+        const pic = Math.floor(car.z / 150) % car.sprite.frames;
+        if (this.drawSprite(used, car.sprite, pic, scale, sx, sy, -0.5, seg.clip, false, look.tint, alpha)) used++;
       }
-      for (const sp of seg.sprites) {
+      const roadside = sp => {
+        const s = sp.source, far = DRAW_DISTANCE * s.sight;
+        if (i >= far) return;
         const scale = seg.p1.screen.scale;
         const sx = seg.p1.screen.x + scale * sp.offset * ROAD_WIDTH * W / 2;
         const offX = sp.center ? -0.5 : (sp.offset < 0 ? -1 : 0);
-        if (this.drawSprite(used, sp.source, scale, sx, seg.p1.screen.y, offX, -1, seg.clip, depth)) used++;
-        depth += 0.01;
-      }
-      if (seg === playerSegment) {
-        const scale = CAMERA_DEPTH / PLAYER_Z, k = W / 2 * SPRITE_SCALE * ROAD_WIDTH;
-        const destY = H / 2 - scale * U.interpolate(seg.p1.camera.y, seg.p2.camera.y, playerPercent) * H / 2;
-        const dw = SPR.player0.w * scale * k, dh = SPR.player0.h * scale * k;
-        const rough = this.playerX < -1 || this.playerX > 1;
-        const bounce = (rough ? 4 : 1.2) * Math.random() * (this.speed / MAX_SPEED) * (Math.random() < 0.5 ? -1 : 1);
-        this.playerImg.setTexture(this.horseFrame ? 'player1' : 'player0')
-          .setDisplaySize(dw, dh).setPosition(W / 2, destY + bounce)
-          .setRotation(this.steer * 0.045 * Math.min(1, this.speed / (MAX_SPEED * 0.2))).setDepth(depth);
-        this.pDest = { x: W / 2, top: destY - dh, w: dw, h: dh };
-        depth += 0.01;
-      }
+        const pic = (s.variants ? sp.pick : Math.floor(this.clock * s.fps + sp.pick)) % s.frames;
+        if (this.drawSprite(used, s, pic, scale, sx, seg.p1.screen.y, offX, seg.clip, s.mirror && sp.offset > 0, look.tint, U.limit((far - i) / (far * 0.225), 0, 1))) used++;
+      };
+      seg.sprites.forEach(roadside);
+      seg.decor.forEach(roadside);
+      if (seg === playerSegment) this.renderPlayer(dt, seg, playerPercent, 10 + used * 0.01 - 0.005);
     }
     for (let i = used; i < this.pool.length; i++) {
       if (!this.pool[i].visible) break;
       this.pool[i].setVisible(false);
+    }
+  }
+
+  renderPlayer(dt, seg, playerPercent, depth) {
+    const sprite = SPR.player0, scale = CAMERA_DEPTH / PLAYER_Z;
+    const destY = H / 2 - scale * U.interpolate(seg.p1.camera.y, seg.p2.camera.y, playerPercent) * H / 2;
+    const dw = sprite.w * scale * SPRITE_PX, dh = sprite.h * scale * SPRITE_PX;
+    const rough = this.playerX < -1 || this.playerX > 1, pace = this.speed / MAX_SPEED;
+    const bounce = (rough ? 4 : 1.2) * Math.random() * pace * (Math.random() < 0.5 ? -1 : 1);
+    this.playerImg.setTexture(sprite.tex[Vehicles.cartFrame(this.speed > 60 ? this.clop : 0, this.steer)][0])
+      .setDisplaySize(dw, dh).setPosition(W / 2, destY + bounce).setTint(mixColor(this.look.tint, 0xffffff, 0.4))
+      .setRotation(this.steer * 0.045 * Math.min(1, this.speed / (MAX_SPEED * 0.2))).setDepth(depth);
+    this.pDest = { x: W / 2, top: destY - dh, w: dw, h: dh };
+
+    // dust from the wheels, thick on grass and sand
+    this.dustDue -= dt * pace * (rough ? 46 : 11);
+    for (const p of this.dust) {
+      if (p.life <= 0) {
+        if (this.dustDue > 0 || pace < 0.1) { p.img.setVisible(false); continue; }
+        this.dustDue += 1;
+        p.life = 1;
+        p.x = W / 2 + (Math.random() < 0.5 ? -1 : 1) * dw * (0.4 + Math.random() * 0.08); p.y = destY - 8;
+        p.vx = (p.x < W / 2 ? -1 : 1) * (20 + Math.random() * 60) - this.steer * 90; p.size = (rough ? 1.1 : 0.6) * (0.7 + Math.random() * 0.6);
+        p.img.setTint(rough && seg.zone === 'green' ? mixColor(this.look.grass[1], 0xffffff, 0.35) : mixColor(0xe8d4a8, this.look.fog, 0.4));
+      }
+      p.life -= dt * 2.2; p.x += p.vx * dt; p.y += dt * (40 + 130 * pace);
+      p.img.setVisible(p.life > 0).setPosition(p.x, p.y - (1 - p.life) * 34).setScale(p.size * (0.5 + (1 - p.life) * 1.3) * TS)
+        .setAlpha(Math.max(0, p.life) * 0.7).setDepth(depth + 0.001);
     }
   }
 
@@ -752,58 +913,79 @@ class RaceScene extends Phaser.Scene {
 
     if (ui) {
       this.txtScore.setText(String(Math.floor(this.score)));
-      const t = Math.max(0, Math.ceil(this.timeLeft));
-      this.txtTime.setText(String(t));
-      this.txtTime.setColor(t <= 10 && this.state === 'race' && Math.floor(this.timeLeft * 4) % 2 === 0 ? '#ff5a4a' : '#ffd23f');
+      const t = Math.max(0, Math.ceil(this.timeLeft)), hurry = t <= 10 && this.state === 'race';
+      const color = hurry ? '#e0261e' : INK;
+      if (this.txtTime.style.color !== color) this.txtTime.setColor(color); // it paints the text again even when nothing changes
+      this.txtTime.setText(String(t)).setScale(hurry ? 1 + 0.16 * Math.abs(Math.sin(this.timeLeft * Math.PI)) : 1);
       const s = Math.min(this.stage, STAGES.length - 1);
       this.txtStageLbl.setText(`DIONICA ${s + 1}/${STAGES.length}`);
       this.txtStage.setText(`${PLACES[s]} → ${PLACES[s + 1]}`);
       this.txtSpeed.setText(String(Math.round(this.speed / MAX_SPEED * TOP_KMH)));
 
-      const bars = 18, lit = Math.round(this.speed / MAX_SPEED * bars);
+      // the horseshoe fills up with the speed
+      const { r, from, to } = Backdrop.DIAL, bars = 18, lit = Math.round(this.speed / MAX_SPEED * bars);
       for (let i = 0; i < bars; i++) {
-        const h = 8 + i * 2.6, bx = W - 340 + i * 12;
-        const col = i < 8 ? 0x4cd137 : i < 14 ? 0xfbc531 : 0xe84118;
-        g.fillStyle(i < lit ? col : 0x000000, i < lit ? 1 : 0.35);
-        g.fillRect(bx, H - 26 - h, 10, h);
+        const a = from + (i + 0.5) / bars * (to - from), c = Math.cos(a), q = Math.sin(a), w = 4.4;
+        const at = (d, o) => [DIAL_X + c * d - q * o, DIAL_Y + q * d + c * o];
+        const [p1, p2, p3, p4] = [at(r - 8, -w), at(r + 8, -w), at(r + 8, w), at(r - 8, w)];
+        quad(g, ...p1, ...p2, ...p3, ...p4, i >= lit ? 0x4a4458 : i < 8 ? 0x5cc84a : i < 14 ? 0xffc83a : 0xf0382e);
       }
 
-      const y = H - 46, x0 = 44, x1 = 520, T = this.track;
-      g.fillStyle(0x000000, 0.4); g.fillRoundedRect(x0 - 28, y - 30, x1 - x0 + 56, 64, 10);
-      g.lineStyle(4, 0xf3ead2, 1); g.lineBetween(x0, y, x1, y);
+      // the way to Koprivnica, bottom to top
+      const T = this.track, y = f => ROUTE_Y + 226 - f * 186, x = ROUTE_X + 34;
+      const at = U.limit((this.playerSegIndex || 0) / T.finishIndex, 0, 1);
+      g.lineStyle(8, INK_HEX, 1); g.lineBetween(x, y(0), x, y(1));
+      g.lineStyle(4, 0xe8c890, 1); g.lineBetween(x, y(0), x, y(1));
+      g.lineStyle(4, 0xe0302a, 1); g.lineBetween(x, y(0), x, y(at));
       PLACES.forEach((p, i) => {
-        const f = i === 0 ? 0 : T.stageEnds[i - 1] / T.finishIndex, px = x0 + f * (x1 - x0);
-        g.fillStyle(i <= this.stage ? 0xc62a32 : 0xf3ead2, 1); g.fillCircle(px, y, 7);
-        this.routeLabels[i].setPosition(px, y + 10);
+        const f = i === 0 ? 0 : T.stageEnds[i - 1] / T.finishIndex;
+        g.fillStyle(INK_HEX, 1); g.fillCircle(x, y(f), 7.5);
+        g.fillStyle(i <= this.stage ? 0xe0302a : 0xfffaf0, 1); g.fillCircle(x, y(f), 5);
+        this.routeLabels[i].setPosition(x + 18, y(f));
       });
-      const px = x0 + U.limit((this.playerSegIndex || 0) / T.finishIndex, 0, 1) * (x1 - x0);
-      g.fillStyle(0xffd23f, 1); g.fillTriangle(px - 9, y - 24, px + 9, y - 24, px, y - 8);
+      g.fillStyle(INK_HEX, 1); g.fillTriangle(x - 24, y(at) - 11, x - 24, y(at) + 11, x - 5, y(at));
+      g.fillStyle(0xffd23f, 1); g.fillTriangle(x - 21, y(at) - 6.5, x - 21, y(at) + 6.5, x - 10, y(at));
     }
 
     const b = this.bubble;
     this.bubbleText.setVisible(b.t > 0);
     if (b.t > 0) {
       const p = this.pDest;
-      const hx = p.x + (b.who === 'regica' ? 0.17 : -0.17) * p.w, hy = p.top + p.h * 0.12;
-      const bw = this.bubbleText.width + 26, bh = this.bubbleText.height + 18;
-      const bx = U.limit(hx - bw / 2 + (b.who === 'regica' ? 60 : -60), 10, W - bw - 10), by = hy - bh - 34;
-      const border = b.who === 'regica' ? 0xc62a32 : 0x1d1d1d;
-      g.fillStyle(0xffffff, 0.96); g.fillRoundedRect(bx, by, bw, bh, 14);
-      g.lineStyle(3, border, 1); g.strokeRoundedRect(bx, by, bw, bh, 14);
-      const tx = U.limit(hx, bx + 20, bx + bw - 20);
-      g.fillStyle(0xffffff, 0.96); g.fillTriangle(tx - 10, by + bh - 2, tx + 10, by + bh - 2, hx, hy - 6);
-      g.lineStyle(3, border, 1); g.lineBetween(tx - 10, by + bh, hx, hy - 6); g.lineBetween(tx + 10, by + bh, hx, hy - 6);
-      this.bubbleText.setPosition(bx + 13, by + 9);
+      const hx = p.x + (b.who === 'regica' ? 0.26 : -0.26) * p.w, hy = p.top + p.h * 0.28;
+      const bw = this.bubbleText.width + 30, bh = this.bubbleText.height + 20;
+      const bx = U.limit(hx - bw / 2 + (b.who === 'regica' ? 70 : -70), 10, W - bw - 10), by = hy - bh - 40;
+      const border = b.who === 'regica' ? 0xc62a32 : 0x2f62b8;
+      const tx = U.limit(hx, bx + 24, bx + bw - 24);
+      g.fillStyle(INK_HEX, 1); g.fillRoundedRect(bx - 5, by - 5, bw + 10, bh + 10, 19); g.fillTriangle(tx - 17, by + bh, tx + 17, by + bh, hx, hy + 4);
+      g.fillStyle(border, 1); g.fillRoundedRect(bx - 2.5, by - 2.5, bw + 5, bh + 5, 17);
+      g.fillStyle(0xfffaf0, 1); g.fillRoundedRect(bx, by, bw, bh, 15); g.fillTriangle(tx - 12, by + bh - 1, tx + 12, by + bh - 1, hx, hy - 6);
+      this.bubbleText.setPosition(bx + 15, by + 10);
     }
+  }
+}
+
+// Waits for the lettering to load, then paints every picture.
+class BootScene extends Phaser.Scene {
+  constructor() { super('boot'); }
+
+  create() {
+    this.cameras.main.setOrigin(0, 0).setZoom(RES);
+    this.add.text(W / 2, H / 2, 'Prežem konja…', { fontFamily: 'Georgia, serif', fontSize: '30px', color: '#f4e8c8', resolution: RES }).setOrigin(0.5);
+    const go = () => this.time.delayedCall(30, () => {
+      Vehicles.build(this); Roadside.build(this); Backdrop.build(this);
+      this.scene.start('race');
+    });
+    const font = document.fonts ? document.fonts.load('40px "Titan One"', 'AZaz09ČĆŽŠĐčćžšđ') : Promise.resolve();
+    Promise.race([font, new Promise(r => setTimeout(r, 2500))]).then(go, go);
   }
 }
 
 new Phaser.Game({
   type: Phaser.AUTO,
-  width: W,
-  height: H,
+  width: W * RES,
+  height: H * RES,
   parent: 'game',
-  backgroundColor: '#000000',
+  backgroundColor: '#1a120b',
   scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [RaceScene],
+  scene: [BootScene, RaceScene],
 });
