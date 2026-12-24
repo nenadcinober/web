@@ -129,6 +129,70 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     }
 
+    // Whether the New York exchange has a session on a date (its regular holidays, not the rare extra ones)
+    function isTradingDay(year, month, day) {
+        const date = new Date(Date.UTC(year, month - 1, day));
+        const weekday = date.getUTCDay();
+        if (weekday === 0 || weekday === 6) return false;
+
+        // A fixed holiday on a Sunday is kept on Monday, one on a Saturday on Friday
+        const fixed = [[1, 1], [6, 19], [7, 4], [12, 25]].some(([m, d]) => m === month
+            && (d === day || (weekday === 1 && d === day - 1) || (weekday === 5 && d === day + 1)));
+        const nth = Math.ceil(day / 7);
+        const floating = weekday === 1
+            ? (month === 1 && nth === 3) || (month === 2 && nth === 3) || (month === 5 && day > 24) || (month === 9 && nth === 1)
+            : weekday === 4 && month === 11 && nth === 4;
+
+        // Good Friday, two days before Easter by the Gregorian reckoning (good for 1900-2099)
+        const a = year % 19;
+        const moon = (19 * a + 24) % 30;
+        const e = (2 * (year % 4) + 4 * (year % 7) + 6 * moon + 5) % 7;
+        let easter = 22 + moon + e; // as a day of March
+        if (easter === 57 || (easter === 56 && moon === 28 && a > 10)) easter -= 7;
+        const goodFriday = date.getTime() === Date.UTC(year, 2, easter - 2);
+
+        return !fixed && !floating && !goodFriday;
+    }
+
+    // S&P 500 change over the last 5 sessions, as a ratio, from Binance's SPY contract. It follows
+    // the index to within a few tenths of a percent, and browsers may read it directly.
+    async function fetchSpyRatio5d() {
+        const response = await fetch('https://fapi.binance.com/fapi/v1/klines?symbol=SPYUSDT&interval=1h&limit=300');
+        if (!response.ok) throw new Error('SPY klines');
+        const bars = await response.json();
+        const format = new Intl.DateTimeFormat('en-US', {
+            timeZone: 'America/New_York', hourCycle: 'h23',
+            year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric'
+        });
+        const newYork = time => {
+            const t = Object.fromEntries(format.formatToParts(time).map(p => [p.type, Number(p.value)]));
+            return { session: isTradingDay(t.year, t.month, t.day), minutes: t.hour * 60 + t.minute };
+        };
+        const now = Date.now();
+        // The contract trades round the clock; the exchange closes at 16:00, with the 15:00 bar
+        const closes = bars.filter(bar => {
+            const start = newYork(bar[0]);
+            return bar[6] < now && start.session && start.minutes === 15 * 60;
+        }).map(bar => parseFloat(bar[4]));
+        const clock = newYork(now);
+        const open = clock.session && clock.minutes >= 9 * 60 + 30 && clock.minutes < 16 * 60;
+        if (open) closes.push(parseFloat(bars.at(-1)[4])); // today's session so far
+        return closes.at(-1) / closes.at(-6);
+    }
+
+    // The close 5 sessions back changes once a day, so it isn't asked for with every price
+    let spClose5d = null;
+    let spClose5dUntil = 0;
+    async function fetchSP500Close5dBack(currentSp) {
+        if (Date.now() < spClose5dUntil) return spClose5d;
+        const history = await fetchSP500Historical();
+        let close = parseFloat(history[5]?.close);
+        if (!(close > 0)) close = currentSp / await fetchSpyRatio5d().catch(() => NaN);
+        spClose5d = close > 0 ? close : null;
+        spClose5dUntil = Date.now() + (spClose5d ? 10 : 1) * 60 * 1000;
+        return spClose5d;
+    }
+
     function formatCountdown(diffMs) {
         const days = Math.floor(diffMs / (1000 * 60 * 60 * 24));
         const hours = Math.floor((diffMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
@@ -181,16 +245,8 @@ document.addEventListener('DOMContentLoaded', () => {
             (async () => {
                 try {
                     const currentSp = await fetchGoogleSP500();
-                    let spPct5d = null;
-
-                    // Try to get historical data for 5-day change
-                    const history = await fetchSP500Historical();
-                    if (Array.isArray(history) && history.length >= 6) {
-                        const close5dBack = parseFloat(history[5].close);
-                        if (close5dBack > 0) {
-                            spPct5d = ((currentSp - close5dBack) / close5dBack) * 100;
-                        }
-                    }
+                    const close5dBack = await fetchSP500Close5dBack(currentSp);
+                    const spPct5d = close5dBack ? ((currentSp - close5dBack) / close5dBack) * 100 : null;
 
                     if (!currentSp) {
                         setTile('sp500-value', 'sp500-change', '—', 'nedostupno');
