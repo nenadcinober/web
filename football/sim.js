@@ -32,6 +32,7 @@ const TIGHT_LEAD = 17, TIGHT_NEAR = 110;      // the lead with an opponent this 
 const CLOSE_PULL = 0.14, CLOSE_GRIP = 0.4;    // close control when turning, stopping or trapping
 const CHARGE_STEPS = 45;                      // holding a button this long gives full power
 const SHOT_TAP = 0.6;                         // the power of a shot at goal that is only tapped
+const WILD_POWER = 0.9;                       // a shot held beyond this clears the bar now and then
 const LOFT_POWER = 0.45;                      // a pass held beyond this goes through the air
 const BUTTONS = ['pass', 'shoot', 'through'];
 const KICK_BUFFER = 14;                       // a kick released just before the ball arrives still counts
@@ -54,13 +55,14 @@ const PATH_STEP = 4, PATH_LEN = 30;           // look-ahead of the ball, sampled
 
 // how good a side is: running pace, time taken over decisions, size of shooting errors, how far
 // up the pitch (as a share of it, from the own goal) it goes to win the ball, how tightly it marks,
-// how readily it wins the ball off a dribbler, how close it keeps the ball when pressed, and how far its
-// keeper reaches and how quickly he reacts
-const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65, tackle: 3, close: 1, keeper: 1 };
+// how readily it wins the ball off a dribbler, how close it keeps the ball when pressed, how far its
+// keeper reaches and how quickly he reacts, how near a lone attacker brings him off his line, and how far he
+// reaches for a ball at someone's feet, as a share of his usual reach
+const FULL_SKILL = { pace: 1, delay: 1, error: 1, press: 1, tight: 0.65, tackle: 3, close: 1, keeper: 1, rush: 270, smother: 1 };
 const CPU_LEVELS = [
-  { pace: 0.75, delay: 3.2, error: 2.3, press: 0.4, tight: 0.05, tackle: 0.25, close: 0, keeper: 0.95 },
-  { pace: 0.78, delay: 2.8, error: 2.1, press: 0.47, tight: 0.12, tackle: 0.3, close: 0, keeper: 0.95 },
-  { pace: 0.86, delay: 1.9, error: 1.75, press: 0.6, tight: 0.27, tackle: 0.5, close: 0.1, keeper: 0.94 },
+  { pace: 0.75, delay: 3.2, error: 2.3, press: 0.4, tight: 0.05, tackle: 0.25, close: 0, keeper: 0.8, rush: 130, smother: 0.5 },
+  { pace: 0.78, delay: 2.8, error: 2.1, press: 0.47, tight: 0.12, tackle: 0.3, close: 0, keeper: 0.82, rush: 140, smother: 0.5 },
+  { pace: 0.86, delay: 1.9, error: 1.75, press: 0.6, tight: 0.27, tackle: 0.5, close: 0.1, keeper: 0.72, rush: 160, smother: 0.6 },
 ];
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -641,7 +643,7 @@ class Sim {
     const b = this.ball, owner = this.players[this.owner];
     if (p.cool || p.act === 'fall' || p.act === 'slide' || !this.inOwnBox(p, b)) return false;
     if (owner && owner.team === p.team) return false;
-    const reach = this.skills[p.team].keeper;
+    const { keeper, smother } = this.skills[p.team], reach = keeper * (owner ? smother : 1);
     let d = dist(p, b), top = HAND_Z;
     if (p.act === 'dive') {                   // the whole stretched body, from the feet to the hands
       const along = clamp((b.x - p.x) * Math.cos(p.face) + (b.y - p.y) * Math.sin(p.face), 0, DIVE_REACH * reach);
@@ -750,7 +752,7 @@ class Sim {
   }
 
   // Aiming roughly at the goal is enough: up and down then choose the corner, and straight ahead
-  // means the near part of the goal. Height comes from power, and too much clears the bar.
+  // means the side the keeper has left open. Height comes from power, and too much may clear the bar.
   aimShot(p, o, power) {
     let a = Math.hypot(o.x, o.y) > 0.2 ? Math.atan2(o.y, o.x) : p.face;
     const gx = ownLine(-p.dir), corner = GOAL_HALF * 0.78;
@@ -764,6 +766,10 @@ class Sim {
       a = angleTo(p, { x: gx, y: MID_Y + side * corner }) + (random() - 0.5) * (0.04 + 0.08 * power) * (1 - 0.5 * edge(p, 'shot'));
     }
     const v = shotVelocity(a, power);
+    if (atGoal) {                             // no higher than this when it gets there
+      const t = Math.abs(gx - p.x) / Math.max(1, Math.abs(v.vx)), top = GOAL_H * (power < WILD_POWER ? 0.65 : 0.5 + 0.6 * random());
+      v.vz = Math.min(v.vz, top / t + GRAVITY * t / 2);
+    }
     return this.setPiece && this.setPiece.kind === 'freekick' ? overWall(v) : v;
   }
 

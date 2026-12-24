@@ -398,7 +398,7 @@ function keepGoal({ sim, team, dir, ball, owner }, p, chasing) {
   if (chasing) return steer(p, intercept(sim, p), look);
   const range = dist(ball, { x: gx, y: MID_Y });
   // an attacker alone in the box: go and meet him
-  if (owner && owner.team !== team && sim.inOwnBox(p, ball) && range < 270) {
+  if (owner && owner.team !== team && sim.inOwnBox(p, ball) && range < sim.skills[team].rush) {
     const cover = sim.players.some(q => q.team === team && q.role && dist(q, ball) < 60);
     if (!cover || range < 150) return steer(p, ball, look);
   }
