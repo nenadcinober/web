@@ -1,14 +1,3 @@
-const FONT = '"Tiny5", monospace';
-const txt = (scene, x, y, s, size = 8, color = '#ffffff') =>
-    scene.add.text(x, y, s, { fontFamily: FONT, fontSize: Math.round(size * 1.5) + 'px', color, stroke: '#000000', strokeThickness: 2, resolution: RES })
-        .setScrollFactor(0).setDepth(5000);
-
-// The game is laid out in world units (GAME_W x GAME_H); the camera zooms by RES to fill the
-// native 1024 x 768 canvas with the high-resolution art.
-function setupCamera(scene, bg = '#000000') {
-    scene.cameras.main.setOrigin(0, 0).setZoom(RES).setBackgroundColor(bg);
-}
-
 // Small persistent settings (high score, mute). Storage can be missing or throw in private
 // windows, so every access falls back to the default.
 const Save = {
@@ -49,16 +38,13 @@ class BootScene extends Phaser.Scene {
     constructor() { super('Boot'); }
     create() {
         Sound.setMuted(Save.get('muted', false));
-        Sprites.buildProps(this);
-        for (const k in CHARS) Sprites.buildCharacter(this, CHARS[k]);
-        // the Fićo that drives through the fair, drawn at foreground size with its driver
-        Sprites.addTex(this, 'car', 70, 40, x => {
-            x.scale(2.2, 2.2);
-            Stages.fico(x, 1, 17, '#e05a40');
-            x.beginPath(); x.ellipse(13, 6, 1.6, 1.9, 0, 0, 7); x.fillStyle = '#3a2a24'; x.fill();
+        const face = '12px ' + FONT;
+        const fontReady = document.fonts ? Promise.all([document.fonts.load(face, 'ABC'), document.fonts.load(face, 'ČĆŽŠĐ')]) : Promise.resolve();
+        // a font that fails to arrive must not keep the game from starting
+        Promise.race([fontReady.catch(() => {}), new Promise(r => setTimeout(r, 2500))]).then(() => {
+            Sprites.buildProps(this); Ui.build(this);
+            this.scene.start('Title');
         });
-        const fontReady = document.fonts ? Promise.all([document.fonts.load('12px "Tiny5"', 'ABC'), document.fonts.load('12px "Tiny5"', 'ČĆŽŠĐ')]) : Promise.resolve();
-        Promise.race([fontReady, new Promise(r => setTimeout(r, 2500))]).then(() => this.scene.start('Title'));
     }
 }
 
@@ -67,37 +53,34 @@ class TitleScene extends Phaser.Scene {
     constructor() { super('Title'); }
     create() {
         setupCamera(this);
-        if (!this.textures.exists('titleFar')) {
-            const bg = Stages.village(GAME_W);
-            this.textures.addCanvas('titleFar', bg.far);
-            this.textures.addCanvas('titleNear', bg.near);
-        }
-        this.add.image(0, 0, 'titleFar').setOrigin(0).setScale(1 / RES);
-        this.add.image(0, 0, 'titleNear').setOrigin(0).setScale(1 / RES);
-        this.add.rectangle(0, 0, GAME_W, GAME_H, 0x000000, 0.4).setOrigin(0);
+        // the street of the first mission, drifting by; the mission then finds it already painted
+        this.scenery = new Scenery(this, STAGES[0].place, STAGES[0].width);
+        this.add.rectangle(0, 0, GAME_W, GAME_H, 0x2a1030, 0.16).setOrigin(0).setScrollFactor(0).setDepth(3000);
 
-        const title = this.add.text(GAME_W / 2, 30, 'DUPLI ZMAJ', { fontFamily: FONT, fontSize: '34px', stroke: '#200000', strokeThickness: 4, resolution: RES }).setOrigin(0.5);
-        const grd = title.context.createLinearGradient(0, 0, 0, title.height);
-        grd.addColorStop(0, '#fff6a0'); grd.addColorStop(0.45, '#f0a020'); grd.addColorStop(0.55, '#d03010'); grd.addColorStop(1, '#801008');
-        title.setFill(grd);
-        const two = this.add.text(GAME_W / 2, 64, 'II', { fontFamily: FONT, fontSize: '46px', color: '#e01818', stroke: '#ffffff', strokeThickness: 3, resolution: RES }).setOrigin(0.5);
-        this.tweens.add({ targets: two, scale: 1.08, yoyo: true, repeat: -1, duration: 600, ease: 'Sine.inOut' });
-        this.add.text(GAME_W / 2, 90, 'OSVETA GRUNTOVČANA', { fontFamily: FONT, fontSize: '13px', color: '#ffe8a0', stroke: '#000000', strokeThickness: 2, resolution: RES }).setOrigin(0.5);
+        Ui.title(this, 24, 0.86);
+        const dragon = Ui.pic(this, 'zmaj', GAME_W / 2, 68).setScale(0.86 / RES).setDepth(5001);
+        this.tweens.add({ targets: dragon, y: 66.4, scaleX: 0.88 / RES, yoyo: true, repeat: -1, duration: 1100, ease: 'Sine.inOut' });
+        txt(this, GAME_W / 2, 108, 'OSVETA GRUNTOVČANA', 10, Ui.GOLD).setOrigin(0.5);
 
-        this.add.sprite(52, 226, 'dudek', 'idle').setScale(1.6 / RES).setOrigin(0.5, CHARS.dudek.originY);
-        this.add.sprite(GAME_W - 52, 226, 'regica', 'idle').setScale(1.6 / RES).setOrigin(0.5, CHARS.regica.originY).setFlipX(true);
+        this.heroes = ['dudek', 'regica'].map((who, i) => {
+            const x = i ? GAME_W - 40 : 40;
+            this.add.image(x, 226, 'blob').setScale(1.7 / RES).setScrollFactor(0).setDepth(3400);
+            return Sprites.person(this, x, 226, who, 'idle:0', 1.6).setFlipX(i > 0).setScrollFactor(0).setDepth(3500);
+        });
 
-        this.sel = 0; this.started = false;
-        this.items = [txt(this, GAME_W / 2, 118, '1 IGRAČ', 8).setOrigin(0.5), txt(this, GAME_W / 2, 132, '2 IGRAČA', 8).setOrigin(0.5)];
-        this.cursor = txt(this, 0, 0, '>', 8, '#f0d040').setOrigin(0.5);
-        this.prompt = txt(this, GAME_W / 2, 152, 'PRITISNI START', 8, '#f0d040').setOrigin(0.5);
-        txt(this, GAME_W / 2, 172, 'HODANJE WASD/STRELICE  UDARAC J/Z', 6, '#c0c0c0').setOrigin(0.5);
-        txt(this, GAME_W / 2, 182, 'NOGA K/X  SKOK L/C/RAZMAK', 6, '#c0c0c0').setOrigin(0.5);
-        txt(this, GAME_W / 2, 192, '2. IGRAČ: STRELICE + NUM 1/2/3, ULAZ NUM 0', 6, '#c0c0c0').setOrigin(0.5);
-        txt(this, GAME_W / 2, 202, 'M ZVUK  P PAUZA', 6, '#c0c0c0').setOrigin(0.5);
+        this.sel = 0; this.lit = -1; this.started = false;
+        const mid = GAME_W / 2, small = (y, s, c = Ui.BROWN, size = 5.4) => txt(this, mid, y, s, size, c, null).setOrigin(0.5);
+        Ui.board(this, mid, 172, 172, 116);
+        this.items = [txt(this, mid, 129, '1 IGRAČ', 10).setOrigin(0.5), txt(this, mid, 142, '2 IGRAČA', 10).setOrigin(0.5)];
+        this.cursor = this.add.image(0, 0, 'bat').setScale(1 / RES).setScrollFactor(0).setDepth(5001);
+        this.prompt = txt(this, mid, 157, 'PRITISNI START', 8, '#e8322a', '#fff6dc').setOrigin(0.5);
+        small(170, 'HODANJE WASD/STRELICE   UDARAC J/Z');
+        small(178, 'NOGA K/X   SKOK L/C/RAZMAK');
+        small(186, '2. IGRAČ: STRELICE + NUM 1/2/3, ULAZ NUM 0');
+        small(194, 'M ZVUK   P PAUZA');
         const hi = Save.get('hiscore', 0);
-        if (hi > 0) txt(this, GAME_W / 2, 213, 'REKORD ' + String(hi).padStart(6, '0'), 6, '#f0d040').setOrigin(0.5);
-        txt(this, GAME_W / 2, 226, 'NEKOMERCIJALNI FAN HOMMAGE', 6, '#c8b8a0').setOrigin(0.5);
+        if (hi > 0) small(205, 'REKORD ' + String(hi).padStart(6, '0'), '#b01c1c', 7);
+        small(215, 'NEKOMERCIJALNI FAN HOMMAGE', '#9a7050', 4.6);
 
         this.ctrls = [new Controller(this, 0, 'solo'), new Controller(this, 1, 'p2')];
         startAudioOnInput(this, () => Sound.music('title'));
@@ -107,7 +90,11 @@ class TitleScene extends Phaser.Scene {
         this.input.keyboard.on('keydown-TWO', () => this.begin(1));
         this.input.on('pointerdown', () => { if (!document.body.classList.contains('touch')) this.begin(this.sel); });
     }
-    update() {
+    update(time, delta) {
+        const pan = (STAGES[0].width - GAME_W) / 2;
+        this.cameras.main.scrollX = pan - Math.cos(this.time.now / 60000) * pan;
+        this.scenery.update(delta);
+        this.heroes.forEach((s, i) => Sprites.show(s, Poses.cycle('idle', time + i * 270)));
         let go = false;
         for (const c of this.ctrls) {
             c.update();
@@ -115,8 +102,8 @@ class TitleScene extends Phaser.Scene {
         }
         const nav = this.ctrls[0];
         if (nav.pressed.up || nav.pressed.down) { this.sel ^= 1; Sound.play('select'); }
-        this.items.forEach((t, i) => t.setColor(i === this.sel ? '#ffffff' : '#808080'));
-        this.cursor.setPosition(GAME_W / 2 - 52, this.items[this.sel].y);
+        if (this.lit !== this.sel) { this.lit = this.sel; this.items.forEach((t, i) => t.setColor(i === this.sel ? Ui.GOLD : '#d8c4a4')); }
+        this.cursor.setPosition(GAME_W / 2 - 46 + Math.sin(time / 160), this.items[this.sel].y);
         this.prompt.setVisible(Math.floor(this.time.now / 450) % 2 === 0);
         if (go) this.begin(this.sel);
     }
@@ -135,18 +122,38 @@ class TitleScene extends Phaser.Scene {
 class StoryScene extends Phaser.Scene {
     constructor() { super('Story'); }
     create(data) {
-        this.data0 = data; this.done = false; this.t0 = undefined;
+        this.data0 = data; this.done = false; this.t0 = undefined; this.t = 0;
         setupCamera(this);
+        this.scenery = new Scenery(this, STAGES[0].place, STAGES[0].width);
+        // ŠVERCER makes off with the cow, and her owners are not far behind
+        this.shadows = [0, 1, 2, 3].map(i => this.add.image(0, 0, 'blob').setScale((i ? 1 : 2.4) / RES, 1 / RES).setDepth(100));
+        this.cow = this.add.image(0, 0, 'ui/krava', 0).setOrigin(0.5, 0.95).setScale(0.92 / RES);
+        this.rope = this.add.graphics().setDepth(300);
+        this.walkers = ['williams', 'dudek', 'regica'].map(who => Sprites.person(this, 0, 0, who));
+
+        Ui.board(this, GAME_W / 2, 57, 236, 106);
         const lines = ['ŠVERCERSKA BANDA UKRALA JE', 'DUDEKU KRAVU I POLA GRUNTA.', '', 'DUDEK I REGICA', 'KREĆU U OSVETU.', '', 'SAD BU GUŽVA!'];
+        let y = 24;
         lines.forEach((l, i) => {
-            const t = txt(this, GAME_W / 2, 58 + i * 16, l, 8, i >= 6 ? '#f04040' : '#ffffff').setOrigin(0.5).setAlpha(0);
+            if (!l) { y += 4; return; }
+            const t = i >= 6 ? txt(this, GAME_W / 2, y + 1, l, 12, '#f04a38').setOrigin(0.5) : txt(this, GAME_W / 2, y, l, 9, Ui.BROWN, null).setOrigin(0.5);
+            y += 13; t.setAlpha(0);
             this.tweens.add({ targets: t, alpha: 1, delay: 300 + i * 350, duration: 300 });
         });
         Sound.music('stage3');
         this.ctrl = new Controller(this, 0, 'solo');
         this.time.delayedCall(6000, () => this.next());
     }
-    update() { this.ctrl.update(); if (this.t0 === undefined) this.t0 = this.time.now; if (this.time.now - this.t0 > 400 && this.ctrl.anyPressed()) this.next(); }
+    update(time, delta) {
+        this.t += delta / 1000; this.scenery.update(delta);
+        const lead = 150 + this.t * 26, at = [lead, Math.min(lead - 122, this.t * 58 - 110), Math.min(lead - 150, this.t * 58 - 142)], z = [190, 200, 184];
+        this.cow.setPosition(lead - 60, 192).setFrame(Math.floor(lead / 7) % 4).setDepth(192); this.shadows[0].setPosition(lead - 60, 192);
+        this.walkers.forEach((s, i) => { Sprites.show(s, Poses.stride(at[i])).setPosition(at[i], z[i]).setDepth(z[i]); this.shadows[i + 1].setPosition(at[i], z[i]); });
+        this.rope.clear().lineStyle(1.2, 0x8a5a34).lineBetween(lead - 28, 164, lead - 6, 160);
+        this.ctrl.update();
+        if (this.t0 === undefined) this.t0 = this.time.now;
+        if (this.time.now - this.t0 > 400 && this.ctrl.anyPressed()) this.next();
+    }
     next() { if (this.done) return; this.done = true; this.scene.start('Game', this.data0); }
 }
 
@@ -157,25 +164,12 @@ class GameScene extends Phaser.Scene {
     create(data) {
         this.data0 = data;
         this.stageIdx = data.stage;
-        this.stage = Stages.LIST[data.stage];
+        this.stage = STAGES[data.stage];
         const st = this.stage;
-        const bg = st.paint(st.width);
         setupCamera(this);
-        if (this.textures.exists('far')) this.textures.remove('far');
-        this.textures.addCanvas('far', bg.far);
-        this.farFactor = bg.farFactor;
-        this.far = this.add.tileSprite(0, 0, GAME_W * RES, FLOOR_TOP * RES, 'far').setOrigin(0).setScale(1 / RES).setScrollFactor(0).setDepth(-1000);
-        // Slice the stage-wide near layer into chunks so no texture exceeds GPU size limits.
-        const CH = 2048;
-        for (let i = 0; i * CH < bg.near.width; i++) {
-            const key = 'near' + i, w = Math.min(CH, bg.near.width - i * CH);
-            const c = Sprites.makeCanvas(w, bg.near.height);
-            c.getContext('2d').drawImage(bg.near, -i * CH, 0);
-            if (this.textures.exists(key)) this.textures.remove(key);
-            this.textures.addCanvas(key, c);
-            this.add.image(i * CH / RES, 0, key).setOrigin(0).setScale(1 / RES).setDepth(-900);
-        }
-
+        Sprites.cast(this, [...new Set([...data.players.map(p => p.char), ...st.waves.flatMap(w => w.e.map(e => e[0]))])]);
+        this.scenery = new Scenery(this, st.place, st.width);
+        this.light = this.scenery.place.light;
         this.camX = 0;
         this.fighters = [];
         this.players = [];
@@ -196,8 +190,9 @@ class GameScene extends Phaser.Scene {
         // In a one-player game a second player can drop in with their START (NUM 0 / pad 2).
         this.joinCtrl = data.players.length === 1 ? new Controller(this, 1, 'p2') : null;
         for (const [type, x, z] of st.props) {
-            const s = this.add.image(x, z, type).setOrigin(0.5, 1).setScale(1 / RES).setDepth(z);
-            this.props.push({ type, x, z, sprite: s, broken: false });
+            const s = this.thing(type, x, z).setOrigin(0.5, 0.96).setDepth(z);
+            const shadow = this.add.image(x, z, 'blob').setScale(1.05 / RES).setDepth(z - 200);
+            this.props.push({ type, x, z, sprite: s, shadow, broken: false });
         }
         for (const [type, x, z] of st.pickups) this.spawnPickup(type, x, z, false);
 
@@ -219,32 +214,43 @@ class GameScene extends Phaser.Scene {
     togglePause() {
         if (this.ended) return;
         this.paused = !this.paused;
-        this.pauseText.setVisible(this.paused);
+        this.showPause();
     }
+    showPause() { for (const o of this.pauseSign) o.setVisible(this.paused); }
 
     // ---- HUD -------------------------------------------------------------------------------------
     buildHud() {
-        this.hudG = this.add.graphics().setScrollFactor(0).setDepth(4999);
         this.hud = [];
         this.players.forEach((p, i) => this.addHud(p, i));
         // The join hint needs a keyboard or a second pad, so it is left off touch screens.
         this.joinText = this.joinCtrl && !document.body.classList.contains('touch')
-            ? txt(this, 222, 1, '2. IGRAČ\nNUM 0 ZA ULAZ', 6, '#ff8080') : null;
-        this.timeText = txt(this, GAME_W / 2, 1, '', 8, '#f0d040').setOrigin(0.5, 0);
-        this.enemyText = txt(this, GAME_W / 2, 38, '', 8, '#ffb0b0').setOrigin(0.5, 0);
-        this.goText = txt(this, GAME_W - 104, 90, 'DALJE', 16, '#f0d040').setVisible(false);
-        this.pauseText = txt(this, GAME_W / 2, 100, 'PAUZA', 16).setOrigin(0.5).setVisible(false);
-        this.goUntil = 0;
+            ? txt(this, GAME_W - 44, 7, '2. IGRAČ\nNUM 0 ZA ULAZ', 7, '#ffd0b0').setOrigin(0.5, 0) : null;
+        Ui.pic(this, 'sat', GAME_W / 2, 18);
+        this.timeText = txt(this, GAME_W / 2, 19, '', 12, Ui.BROWN, null).setOrigin(0.5);
+        const mid = GAME_W / 2;
+        this.foe = {
+            face: Ui.pic(this, 'lik/abobo', 0, 47).setScale(0.62 / RES).setDepth(5000),
+            name: txt(this, mid + 8, 42, '', 7, '#ffd0c0').setOrigin(0.5),
+            // the big ones get the long bar
+            bars: [new Ui.Bar(this, mid - 22, 47, 60, 0xf0486c), new Ui.Bar(this, mid - 42, 47, 100, 0xf0486c)],
+        };
+        this.warn = Ui.pic(this, 'znak', 0, 0).setVisible(false);
+        this.go = Ui.pic(this, 'dalje', GAME_W - 38, 92).setVisible(false);
+        this.pauseSign = [Ui.board(this, GAME_W / 2, 108, 150, 66).setDepth(5100), txt(this, GAME_W / 2, 108, 'PAUZA', 24, Ui.GOLD).setOrigin(0.5).setDepth(5101)];
+        this.showPause();
+        this.goUntil = 0; this.lastEnemy = null;
     }
 
     addHud(p, i) {
-        const x0 = i === 0 ? 6 : 222;
+        const x0 = i === 0 ? 2 : GAME_W - 118;
+        Ui.pic(this, 'ploca', x0 + 14, 3).setOrigin(0);
+        Ui.pic(this, 'lik/' + p.def.key, x0 + 17, 17.5).setDepth(5000);
+        const left = (x, y, size, color) => txt(this, x0 + x, y, '', size, color).setOrigin(0, 0.5);
         this.hud[i] = {
-            name: txt(this, x0, 1, `${i + 1}. ${p.def.name}`, 8, i === 0 ? '#80b0ff' : '#ff8080'),
-            score: txt(this, x0, 27, '', 8),
-            lives: txt(this, x0 + 74, 27, '', 8, '#f0d040'),
-            combo: txt(this, x0, 38, '', 8, '#80f0a0').setVisible(false),
-            x0,
+            name: left(35, 9.6, 7, i === 0 ? '#bfe0ff' : '#ffd890').setText(p.def.name),
+            bar: new Ui.Bar(this, x0 + 34, 14.6, 76, 0xffc832),
+            score: left(35, 27.4, 7), heart: Ui.pic(this, 'srce', x0 + 79, 27.4).setDepth(5000), lives: left(85, 27.4, 7, Ui.GOLD),
+            combo: left(8, 41, 9, '#a0f088').setVisible(false),
         };
     }
 
@@ -263,54 +269,51 @@ class GameScene extends Phaser.Scene {
         Sound.play('select');
     }
 
-    drawBar(g, x, y, hp, max, blocks, col) {
-        const per = max / blocks;
-        for (let i = 0; i < blocks; i++) {
-            const full = hp >= (i + 1) * per - 0.01, part = !full && hp > i * per;
-            g.fillStyle(0x000000); g.fillRect(x + i * 5 - 1, y - 1, 6, 9);
-            g.fillStyle(full ? col : part ? 0xa04010 : 0x302030); g.fillRect(x + i * 5, y, 4, 7);
-            if (full) { g.fillStyle(0xffffff, 0.5); g.fillRect(x + i * 5, y, 4, 2); }
-        }
+    updateHud() {
+        const now = this.time.now;
+        this.players.forEach((p, i) => {
+            const h = this.hud[i], out = p.state === 'out';
+            h.bar.set(out ? 0 : p.hp, p.maxHp, p.hp / p.maxHp < 0.3 ? 0xf04030 : undefined);
+            h.score.setText(String(p.score).padStart(6, '0'));
+            h.lives.setText(out ? 'VAN' : 'x' + p.lives); h.heart.setVisible(!out);
+            const chain = p.hits >= 2 && now - p.hitAt < COMBO_MS;
+            h.combo.setVisible(chain);
+            if (chain) h.combo.setText(`${p.hits} ${udarca(p.hits)}`).setScale(1 + Math.max(0, 160 - (now - p.hitAt)) / 500);
+        });
+        if (this.joinText) this.joinText.setVisible(Math.floor(now / 600) % 2 === 0);
+        // a road sign at the edge the car will come from, on its lane
+        const w = this.hazard && this.hazard.warn;
+        this.warn.setVisible(!!w && Math.floor(now / 160) % 2 === 0);
+        if (w) this.warn.setPosition(w.side > 0 ? GAME_W - 15 : 15, w.z - 26);
+        const left = Math.max(0, this.time99);
+        // setColor paints the text again every time, so only when it changes
+        const ink = left < 20 ? '#d62a22' : Ui.BROWN;
+        if (this.timeText.style.color !== ink) this.timeText.setColor(ink);
+        this.timeText.setText(String(left).padStart(2, '0'));
+        this.updateFoe();
+        const showGo = now < this.goUntil;
+        this.go.setVisible(showGo);
+        if (showGo) this.go.setX(GAME_W - 38 + Math.abs(Math.sin(now / 170)) * 5);
     }
 
-    updateHud() {
-        const g = this.hudG; g.clear();
-        this.players.forEach((p, i) => {
-            const h = this.hud[i];
-            const col = p.hp / p.maxHp < 0.3 ? 0xf04030 : 0xf0d040;
-            this.drawBar(g, h.x0 + 1, 17, p.state === 'out' ? 0 : p.hp, p.maxHp, 16, col);
-            h.score.setText(String(p.score).padStart(6, '0'));
-            h.lives.setText(p.state === 'out' ? 'VAN' : 'x' + p.lives);
-            const chain = p.hits >= 2 && this.time.now - p.hitAt < COMBO_MS;
-            h.combo.setVisible(chain);
-            if (chain) h.combo.setText(`${p.hits} ${udarca(p.hits)}`);
-        });
-        if (this.joinText) this.joinText.setVisible(Math.floor(this.time.now / 600) % 2 === 0);
-        const w = this.hazard && this.hazard.warn;
-        if (w && Math.floor(this.time.now / 160) % 2 === 0) {
-            // road sign warning at the edge the car will come from, on its lane
-            const x = w.side > 0 ? GAME_W - 14 : 14, y = w.z - 26;
-            g.fillStyle(0x000000); g.fillTriangle(x, y - 10, x - 10, y + 7, x + 10, y + 7);
-            g.fillStyle(0xf0d040); g.fillTriangle(x, y - 7.5, x - 7.8, y + 5.5, x + 7.8, y + 5.5);
-            g.fillStyle(0x000000); g.fillRect(x - 1, y - 3, 2, 5); g.fillRect(x - 1, y + 3, 2, 1.6);
-        }
-        this.timeText.setText('VRIJEME ' + String(Math.max(0, this.time99)).padStart(2, '0'));
-        const e = this.lastEnemy;
-        if (e && !e.removed) {
-            this.enemyText.setText(e.def.name).setVisible(true);
-            const blocks = e.def.heavy || e.def.boss ? 16 : 8;
-            this.drawBar(g, GAME_W / 2 - blocks * 2.5, 52, e.hp, e.maxHp, blocks, 0xe04070);
-        } else this.enemyText.setVisible(false);
-        const showGo = this.time.now < this.goUntil && Math.floor(this.time.now / 300) % 2 === 0;
-        this.goText.setVisible(showGo);
-        if (showGo) { g.fillStyle(0xf0d040); g.fillTriangle(GAME_W - 12, 98, GAME_W - 22, 89, GAME_W - 22, 107); }
+    updateFoe() {
+        const { face, name, bars } = this.foe, e = this.lastEnemy, on = !!e && !e.removed, big = on && (e.def.heavy || e.def.boss) ? 1 : 0;
+        face.setVisible(on); name.setVisible(on);
+        bars.forEach((b, i) => b.show(on && i === big));
+        if (!on) return;
+        if (this.foe.who !== e) { this.foe.who = e; bars[big].reset(); }
+        face.setTexture('ui/lik/' + e.def.key).setX(GAME_W / 2 - (big ? 52 : 32)); name.setText(e.def.name);
+        bars[big].set(e.hp, e.maxHp);
     }
 
     banner(a, b, ms) {
-        const t1 = txt(this, GAME_W / 2, 96, a, 16, '#f0d040').setOrigin(0.5);
-        const t2 = b ? txt(this, GAME_W / 2, 118, b, 8).setOrigin(0.5) : null;
-        this.time.delayedCall(ms, () => this.tweens.add({ targets: [t1, t2].filter(Boolean), alpha: 0, duration: 400, onComplete: () => { t1.destroy(); if (t2) t2.destroy(); } }));
+        const parts = [Ui.pic(this, 'vrpca', GAME_W / 2, 104), txt(this, GAME_W / 2, 95, a, 17, Ui.GOLD).setOrigin(0.5), txt(this, GAME_W / 2, 111, b, 9).setOrigin(0.5)];
+        for (const o of parts) { const s = o.scale; o.setScale(s * 0.3); this.tweens.add({ targets: o, scale: s, duration: 320, ease: 'Back.out' }); }
+        this.time.delayedCall(ms, () => this.tweens.add({ targets: parts, alpha: 0, duration: 400, onComplete: () => parts.forEach(o => o.destroy()) }));
     }
+
+    // something lying, standing or flying in the street, in the light of the place
+    thing(key, x = 0, y = 0) { return this.add.image(x, y, key).setScale(1 / RES).setTint(this.light); }
 
     // ---- services used by Fighter ----------------------------------------------------------------
     enemies() { return this.fighters.filter(f => f.team === 'enemy' && !f.removed); }
@@ -336,23 +339,31 @@ class GameScene extends Phaser.Scene {
     shake(ms, k) { this.cameras.main.shake(ms, k / RES); }
 
     spark(x, y, big) {
-        const s = this.add.sprite(x, y, 'spark', 0).setDepth(3000).setScale((big ? 1.3 : 1) / RES);
+        const s = this.add.sprite(x, y, 'spark', 0).setDepth(3000).setScale((big ? 1.35 : 0.9) / RES).setAngle((x * 7 + y * 13) % 360);
         let f = 0;
         this.time.addEvent({ delay: 45, repeat: 2, callback: () => { f++; if (f < 3) s.setFrame(f); else s.destroy(); } });
     }
 
     dust(x, z) {
-        for (const d of [-1, 1]) {
-            const s = this.add.image(x + d * 8, z - 3, 'dust').setScale(1 / RES).setDepth(z + 1);
-            this.tweens.add({ targets: s, x: x + d * 22, alpha: 0, scale: 1.4 / RES, duration: 350, onComplete: () => s.destroy() });
+        for (const d of [-1.3, -0.6, 0.6, 1.3]) {
+            const s = this.thing('dust', x + d * 8, z - 2).setScale(0.6 / RES).setDepth(z + 1).setFlipX(d < 0);
+            this.tweens.add({ targets: s, x: x + d * 22, y: z - 4 - Math.abs(d) * 2, alpha: 0, scale: 1.3 / RES, duration: 420, ease: 'Quad.out', onComplete: () => s.destroy() });
+        }
+    }
+
+    // bits of something broken, thrown up and falling back to the ground at z
+    shards(key, x, y, z, n) {
+        for (let i = 0; i < n; i++) {
+            const a = (i + 0.5) / n * 2 - 1, s = this.thing(key, x, y).setDepth(z + 2), up = 16 + (i * 7 % 5) * 5;
+            this.tweens.add({ targets: s, x: x + a * 34, angle: a * 540, duration: 520 });
+            this.tweens.chain({ targets: s, tweens: [{ y: y - up, duration: 180, ease: 'Quad.out' }, { y: z, duration: 340, ease: 'Quad.in' }, { alpha: 0, duration: 200 }], onComplete: () => s.destroy() });
         }
     }
 
     // Score and messages floating up from a spot in the world.
-    popup(x, y, s, color = '#ffffff', size = 8) {
+    popup(x, y, s, color = Ui.CREAM, size = 9) {
         x = Phaser.Math.Clamp(x, this.camX + s.length * 3 + 4, this.camX + GAME_W - s.length * 3 - 4);
-        const t = this.add.text(x, y, s, { fontFamily: FONT, fontSize: Math.round(size * 1.5) + 'px', color, stroke: '#000000', strokeThickness: 2, resolution: RES })
-            .setOrigin(0.5).setDepth(4500);
+        const t = txt(this, x, y, s, size, color).setOrigin(0.5).setScrollFactor(1).setDepth(4500);
         this.tweens.add({ targets: t, y: y - 18, alpha: 0, delay: 350, duration: 650, onComplete: () => t.destroy() });
     }
 
@@ -373,7 +384,7 @@ class GameScene extends Phaser.Scene {
             if (p.hits >= 4) {
                 const bonus = p.hits * 50;
                 p.score += bonus;
-                this.popup(p.x, p.z - p.h - 70, 'KOMBO +' + bonus, '#80f0a0');
+                this.popup(p.x, p.z - p.h - 70, 'KOMBO +' + bonus, '#a0f088');
             }
             p.hits = 0;
         }
@@ -385,7 +396,7 @@ class GameScene extends Phaser.Scene {
             if (by && by.isPlayer) {
                 const pts = f.def.score || 100;
                 by.score += pts;
-                this.popup(f.x, f.z - 50 * f.scale, '+' + pts, by.pIndex ? '#ff9090' : '#90c0ff');
+                this.popup(f.x, f.z - 50 * f.scale, '+' + pts, by.pIndex ? '#ffd890' : '#bfe0ff');
             }
             if (f.def.heavy || f.def.boss) Sound.play('ko');
         } else Sound.play('ko');
@@ -394,7 +405,7 @@ class GameScene extends Phaser.Scene {
     eat(f, heal) {
         f.hp = Math.min(f.maxHp, f.hp + heal);
         Sound.play('eat');
-        this.popup(f.x, f.z - f.h - 66, 'NJAM! +' + heal, '#80f0a0');
+        this.popup(f.x, f.z - f.h - 66, 'NJAM! +' + heal, '#a0f088');
     }
 
     onDeathDone(f) {
@@ -427,7 +438,7 @@ class GameScene extends Phaser.Scene {
 
     spawnPickup(type, x, z, bounce) {
         z = Phaser.Math.Clamp(z, FLOOR_TOP + 6, FLOOR_BOT - 2);
-        const s = this.add.image(x, z - 2, type).setScale(1 / RES).setDepth(z - 100);
+        const s = this.thing(type, x, z - 2).setDepth(z - 100);
         const p = { type, x, z, sprite: s };
         if (bounce) { s.y = z - 30; this.tweens.add({ targets: s, y: z - 2, duration: 380, ease: 'Bounce.out' }); }
         this.pickups.push(p);
@@ -437,14 +448,14 @@ class GameScene extends Phaser.Scene {
     removePickup(p) { p.sprite.destroy(); this.pickups = this.pickups.filter(o => o !== p); }
 
     spawnKnife(f) {
-        const s = this.add.image(0, 0, 'knife').setScale(1 / RES).setFlipX(f.facing < 0);
+        const s = this.thing('knife').setFlipX(f.facing < 0);
         this.knives.push({ x: f.x + f.facing * 12, z: f.z, h: f.h + 34 * f.scale, vx: f.facing * 250, owner: f, sprite: s, hit: { dmg: 12, knock: [90, 200] } });
         Sound.play('knife');
     }
 
     // A lobbed bottle: flies in an arc, spinning, and shatters where it lands.
     spawnBottle(f) {
-        const s = this.add.image(0, 0, 'bottle').setScale(1 / RES);
+        const s = this.thing('bottle');
         const tgt = this.nearestPlayer(f), dist = tgt ? Math.abs(tgt.x - f.x) : 100;
         const vh = 150, flight = 2 * vh / (GRAV * 0.7);
         this.knives.push({ x: f.x + f.facing * 10, z: f.z, h: f.h + 40 * f.scale, vx: f.facing * Phaser.Math.Clamp(dist / flight, 60, 260), vh, grav: GRAV * 0.7,
@@ -458,14 +469,14 @@ class GameScene extends Phaser.Scene {
             if (k.grav) {
                 k.vh -= k.grav * sec; k.h += k.vh * sec;
                 k.sprite.angle += k.spin * sec;
-                if (k.h <= 0) { k.dead = true; this.spark(k.x, k.z - 4, false); Sound.play('glass'); }
+                if (k.h <= 0) { k.dead = true; this.spark(k.x, k.z - 4, false); this.shards('staklo', k.x, k.z - 4, k.z, 6); Sound.play('glass'); }
             }
             k.sprite.setPosition(k.x, k.z - k.h).setDepth(k.z);
             for (const o of this.fighters) {
                 if (k.dead || o.team === k.owner.team || !o.hittable()) continue;
                 if (Math.abs(o.x - k.x) < 9 && Math.abs(o.z - k.z) < 8 && Math.abs(o.h + 30 * o.scale - k.h) < 26) {
                     o.takeHit(k.owner, k.hit, Math.sign(k.vx));
-                    if (k.grav) Sound.play('glass');
+                    if (k.grav) { Sound.play('glass'); this.shards('staklo', k.x, k.z - k.h, k.z, 6); }
                     k.dead = true; break;
                 }
             }
@@ -487,7 +498,7 @@ class GameScene extends Phaser.Scene {
             if (hz.warn && (hz.warn.t -= dt) <= 0) {
                 const { z, side } = hz.warn;
                 const x = side > 0 ? this.camX + GAME_W + 50 : this.camX - 50;
-                const sprite = this.add.image(x, z, 'car').setOrigin(0.5, 0.97).setScale(1 / RES).setFlipX(side < 0);
+                const sprite = this.thing('car', x, z).setOrigin(0.5, 0.955).setFlipX(side < 0);
                 const shadow = this.add.image(x, z, 'blob').setScale(2.6 / RES, 1.4 / RES);
                 this.cars.push({ x, z, vx: -side * 290, sprite, shadow, hitSet: new Set() });
                 Sound.play('car');
@@ -519,15 +530,13 @@ class GameScene extends Phaser.Scene {
         const def = CHARS[type];
         this.introT = 2200;
         Sound.play('boss');
-        const band = this.add.rectangle(0, 78, GAME_W, 86, 0x000000, 0.8).setOrigin(0).setScrollFactor(0).setDepth(5000);
-        const edge = this.add.graphics().setScrollFactor(0).setDepth(5000);
-        edge.fillStyle(0xc01818); edge.fillRect(0, 78, GAME_W, 2); edge.fillRect(0, 162, GAME_W, 2);
-        const face = this.add.sprite(-60, 160, def.key, 'ready').setOrigin(0.5, def.originY).setScale(1.15 / RES).setScrollFactor(0).setDepth(5001);
-        const name = txt(this, GAME_W + 120, 106, wave.intro[0], 16, '#ff4030').setOrigin(0.5).setDepth(5001);
-        const sub = txt(this, GAME_W + 120, 130, wave.intro[1], 8, '#f0e0c0').setOrigin(0.5).setDepth(5001);
+        const band = Ui.pic(this, 'traka', 0, 75).setOrigin(0).setDepth(5000);
+        const face = Sprites.person(this, -60, 163, def.key, 'ready', 1.15).setScrollFactor(0).setDepth(5001);
+        const name = txt(this, GAME_W + 120, 112, wave.intro[0], 22, Ui.GOLD).setOrigin(0.5).setDepth(5001);
+        const sub = txt(this, GAME_W + 120, 134, wave.intro[1], 9).setOrigin(0.5).setDepth(5001);
         this.tweens.add({ targets: face, x: 70, duration: 350, ease: 'Back.out' });
-        this.tweens.add({ targets: [name, sub], x: 200, duration: 350, delay: 120, ease: 'Back.out' });
-        const parts = [band, edge, face, name, sub];
+        this.tweens.add({ targets: [name, sub], x: 208, duration: 350, delay: 120, ease: 'Back.out' });
+        const parts = [band, face, name, sub];
         this.time.delayedCall(1900, () => this.tweens.add({ targets: parts, alpha: 0, duration: 300, onComplete: () => parts.forEach(o => o.destroy()) }));
     }
 
@@ -540,6 +549,7 @@ class GameScene extends Phaser.Scene {
             p.broken = true;
             Sound.play('heavy');
             this.spark(p.x, p.z - 14, true);
+            this.shards('iver', p.x, p.z - 14, p.z, 9); p.shadow.destroy();
             const dir = Math.sign(p.x - f.x) || 1;
             this.tweens.add({ targets: p.sprite, x: p.x + dir * 50, y: p.z - 30, angle: dir * 200, alpha: 0, duration: 500, onComplete: () => p.sprite.destroy() });
             const r = Math.random();
@@ -568,7 +578,6 @@ class GameScene extends Phaser.Scene {
         this.camX = Math.max(this.camX, Math.min(target, this.camX + 2.5));
         this.camX = Phaser.Math.Clamp(this.camX, 0, this.stage.width - GAME_W);
         this.cameras.main.scrollX = this.camX;
-        this.far.tilePositionX = this.camX * this.farFactor * RES;
     }
 
     updateWaves(dt) {
@@ -609,7 +618,7 @@ class GameScene extends Phaser.Scene {
         this.banner('MISIJA GOTOVA', 'BONUS ZA VRIJEME ' + bonus, 3200);
         this.time.delayedCall(4000, () => {
             const players = this.players.map(p => ({ char: this.data0.players[p.pIndex].char, lives: p.lives, score: p.score, out: p.state === 'out' }));
-            if (this.stageIdx + 1 < Stages.LIST.length) this.scene.start('Game', { ...this.data0, stage: this.stageIdx + 1, players });
+            if (this.stageIdx + 1 < STAGES.length) this.scene.start('Game', { ...this.data0, stage: this.stageIdx + 1, players });
             else this.scene.start('Ending', { players });
         });
     }
@@ -617,6 +626,7 @@ class GameScene extends Phaser.Scene {
     update(time, delta) {
         const dt = Math.min(delta, 50), sec = dt / 1000;
         for (const p of this.players) p.ctrl.update();
+        if (!this.paused) this.scenery.update(dt);
         if (this.players.some(p => p.ctrl.pressed.start) && !this.ended) this.togglePause();
         if (this.paused) return;
         if (this.joinCtrl) {
@@ -663,17 +673,29 @@ class GameOverScene extends Phaser.Scene {
     constructor() { super('GameOver'); }
     create(data) {
         setupCamera(this);
-        txt(this, GAME_W / 2, 70, 'KRAJ IGRE', 16, '#e02020').setOrigin(0.5);
-        txt(this, GAME_W / 2, 104, Stages.LIST[data.stage].name + ' - ' + Stages.LIST[data.stage].title, 8, '#c0c0c0').setOrigin(0.5);
-        data.scores.forEach((sc, i) => txt(this, GAME_W / 2, 132 + i * 16, `${i + 1}. IGRAČ  ${String(sc).padStart(6, '0')}`, 8, '#f0d040').setOrigin(0.5));
-        if (recordScore(data.scores)) txt(this, GAME_W / 2, 176, 'NOVI REKORD!', 8, '#80f0a0').setOrigin(0.5);
+        const st = STAGES[data.stage], mid = GAME_W / 2;
+        this.scenery = new Scenery(this, st.place, st.width);
+        this.cameras.main.scrollX = st.width - GAME_W;
+        this.add.rectangle(0, 0, GAME_W, GAME_H, 0x180a28, 0.55).setOrigin(0).setScrollFactor(0).setDepth(3000);
+        this.heroes = data.scores.map((_, i) => {
+            const x = mid + (data.scores.length > 1 ? (i ? 30 : -30) : 0);
+            this.add.image(x, 220, 'blob').setScale(1.3 / RES).setScrollFactor(0).setDepth(3400);
+            return Sprites.person(this, x, 220, i ? 'regica' : 'dudek', 'dazed:0', 1.2).setFlipX(i > 0).setScrollFactor(0).setDepth(3500);
+        });
+        Ui.board(this, mid, 86, 216, 124);
+        txt(this, mid, 50, 'KRAJ IGRE', 24, '#f04a38').setOrigin(0.5);
+        txt(this, mid, 72, st.name + ' - ' + st.title, 8, '#9a7050', null).setOrigin(0.5);
+        data.scores.forEach((sc, i) => txt(this, mid, 90 + i * 14, `${i + 1}. IGRAČ  ${String(sc).padStart(6, '0')}`, 11, Ui.BROWN, null).setOrigin(0.5));
+        if (recordScore(data.scores)) txt(this, mid, 123, 'NOVI REKORD!', 11, '#a0f088').setOrigin(0.5);
         submitScores(data.scores);
         Sound.music('gameover');
         this.ctrls = [new Controller(this, 0, 'solo'), new Controller(this, 1, 'p2')];
         this.t0 = this.time.now;
         this.time.delayedCall(8000, () => this.scene.start('Title'));
     }
-    update() {
+    update(time, delta) {
+        this.scenery.update(delta);
+        this.heroes.forEach(s => Sprites.show(s, Poses.cycle('dazed', time)));
         let go = false;
         for (const c of this.ctrls) { c.update(); if (c.anyPressed()) go = true; }
         if (go && this.time.now - this.t0 > 1500) this.scene.start('Title');
@@ -684,26 +706,40 @@ class GameOverScene extends Phaser.Scene {
 class EndingScene extends Phaser.Scene {
     constructor() { super('Ending'); }
     create(data) {
-        setupCamera(this, '#08061a');
+        setupCamera(this);
         Sound.music('ending');
+        const mid = GAME_W / 2;
+        // home again, and the cow with them
+        this.scenery = new Scenery(this, STAGES[0].place, STAGES[0].width);
+        this.scenery.confetti(60);
+        this.add.image(62, 204, 'blob').setScale(3 / RES, 1.2 / RES).setDepth(100);
+        this.cow = this.add.image(62, 204, 'ui/krava', 1).setOrigin(0.5, 0.95).setScale(1.1 / RES).setDepth(204);
         // only the heroes still standing at the end take the bow
         const standing = data.players.filter(p => !p.out);
-        standing.forEach((p, i) => {
-            const dx = standing.length > 1 ? (i ? 24 : -24) : 0;
-            this.add.sprite(GAME_W / 2 + dx, 214, p.char, 'win').setOrigin(0.5, CHARS[p.char].originY).setScale(1.4 / RES).setFlipX(i > 0);
+        this.heroes = standing.map((p, i) => {
+            const x = mid + (standing.length > 1 ? (i ? 34 : -14) : 8);
+            this.add.image(x, 218, 'blob').setScale(1.4 / RES).setDepth(100);
+            return Sprites.person(this, x, 218, p.char, 'win:0', 1.3).setFlipX(i > 0).setDepth(218);
         });
+        Ui.board(this, mid, 72, 216, 102);
         const lines = ['CRNI DUDEK JE PORAŽEN.', 'BANDE VIŠE NEMA.', '', 'KRAVA JE DOMA,', 'GRUNT JE NAŠ.', '', 'KRAJ'];
+        let y = 40;
         lines.forEach((l, i) => {
-            const t = txt(this, GAME_W / 2, 30 + i * 14, l, 8, l === 'KRAJ' ? '#f0d040' : '#ffffff').setOrigin(0.5).setAlpha(0);
+            if (!l) { y += 3; return; }
+            const t = l === 'KRAJ' ? txt(this, mid, y + 2, l, 15, Ui.GOLD).setOrigin(0.5) : txt(this, mid, y, l, 9, Ui.BROWN, null).setOrigin(0.5);
+            y += 12; t.setAlpha(0);
             this.tweens.add({ targets: t, alpha: 1, delay: 500 + i * 500, duration: 400 });
         });
-        data.players.forEach((p, i) => txt(this, 8 + i * 210, 4, `${i + 1}. ${String(p.score).padStart(6, '0')}`, 8, '#f0d040'));
-        if (recordScore(data.players.map(p => p.score))) txt(this, GAME_W / 2, 18, 'NOVI REKORD!', 8, '#80f0a0').setOrigin(0.5);
+        data.players.forEach((p, i) => txt(this, i ? GAME_W - 8 : 8, 4, `${i + 1}. ${String(p.score).padStart(6, '0')}`, 10, Ui.GOLD).setOrigin(i, 0));
+        if (recordScore(data.players.map(p => p.score))) txt(this, mid, 4, 'NOVI REKORD!', 10, '#a0f088').setOrigin(0.5, 0);
         submitScores(data.players.map(p => p.score));
         this.ctrl = new Controller(this, 0, 'solo');
         this.t0 = this.time.now;
     }
-    update() {
+    update(time, delta) {
+        this.scenery.update(delta);
+        this.cow.setAngle(Math.sin(time / 500) * 1.2);
+        for (const s of this.heroes) Sprites.show(s, Poses.cycle('win', time));
         this.ctrl.update();
         if (this.time.now - this.t0 > 4500 && this.ctrl.anyPressed()) this.scene.start('Title');
     }

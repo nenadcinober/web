@@ -1,7 +1,7 @@
 html, body {
     margin: 0;
     height: 100%;
-    background: #000;
+    background: #1c1420;
     overflow: hidden;
     touch-action: none;
     -webkit-user-select: none;
@@ -22,7 +22,7 @@ html, body {
     inset: auto 0 0 0;
     height: 42vh;
     pointer-events: none;
-    font-family: "Tiny5", monospace;
+    font-family: "Titan One", "Arial Black", sans-serif;
 }
 
 body.touch #touch { display: block; }
@@ -30,18 +30,22 @@ body.touch #touch { display: block; }
 #touch button {
     pointer-events: auto;
     position: absolute;
-    border: 2px solid rgba(255, 255, 255, .35);
-    background: rgba(255, 255, 255, .12);
-    color: rgba(255, 255, 255, .8);
+    border: 2px solid rgba(255, 216, 74, .55);
+    background: rgba(140, 74, 32, .4);
+    color: rgba(255, 246, 220, .9);
     font: inherit;
     font-size: 16px;
     touch-action: none;
 }
 
-#touch button.on { background: rgba(255, 200, 60, .45); }
+#touch button.on { background: rgba(232, 50, 42, .6); }
 
 #dpad { position: absolute; left: 14px; bottom: 18px; width: 150px; height: 150px; }
 #dpad .d { width: 50px; height: 50px; border-radius: 8px; }
+#dpad .d::before { content: '\25B2'; display: block; }
+#dpad .down::before { transform: rotate(180deg); }
+#dpad .left::before { transform: rotate(-90deg); }
+#dpad .right::before { transform: rotate(90deg); }
 #dpad .up { left: 50px; top: 0; }
 #dpad .down { left: 50px; bottom: 0; }
 #dpad .left { left: 0; top: 50px; }

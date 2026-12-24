@@ -31,6 +31,21 @@ const AIR = {
     spin:     { reach: [-34, 34], dmg: 12, knock: [120, 230] },
 };
 
+// The roster: what the rules know about everybody. How they look is in figures.js.
+const CHARS = {
+    dudek:    { key: 'dudek', name: 'DUDEK', hp: 64, speed: 74 },
+    regica:   { key: 'regica', name: 'REGICA', hp: 64, speed: 78 },
+    williams: { key: 'williams', name: 'ŠVERCER', hp: 30, speed: 54, score: 100, attacks: ['epunch', 'epunch', 'ekick'] },
+    roper:    { key: 'roper', name: 'PROBISVIJET', hp: 38, speed: 60, score: 150, attacks: ['epunch', 'ekick', 'ejumpkick'] },
+    linda:    { key: 'linda', name: 'COPRNICA', hp: 28, speed: 70, score: 150, attacks: ['whip', 'whip', 'ekick'] },
+    // keeps his distance and lobs rakija bottles; only fights hand to hand when cornered
+    rakijas:  { key: 'rakijas', name: 'RAKIJAŠ', hp: 32, speed: 52, score: 200, thrower: true, attacks: ['epunch', 'ekick'] },
+    abobo:    { key: 'abobo', name: 'MESAR', scale: 1.3, hp: 90, speed: 40, score: 1000, heavy: true, attacks: ['bigpunch', 'bigpunch', 'slam'] },
+    bolo:     { key: 'bolo', name: 'KOVAČ', scale: 1.3, hp: 110, speed: 44, score: 1500, heavy: true, attacks: ['bigpunch', 'slam', 'charge'] },
+    burnov:   { key: 'burnov', name: 'RAZBOJNIK', scale: 1.35, hp: 140, speed: 46, score: 3000, heavy: true, attacks: ['bigpunch', 'charge', 'slam'] },
+    shadow:   { key: 'shadow', name: 'CRNI DUDEK', hp: 170, speed: 82, score: 10000, boss: true, attacks: ['epunch', 'ekick', 'ejumpkick', 'espin', 'ekick'] },
+};
+
 class Fighter {
     constructor(scene, def, x, z, team) {
         this.scene = scene; this.def = def; this.team = team;
@@ -49,9 +64,10 @@ class Fighter {
         this.weapon = null;
         this.removed = false;
         this.shadow = scene.add.image(x, z, 'blob').setScale(this.scale / RES);
-        this.sprite = scene.add.sprite(x, z, def.key, 'idle').setOrigin(0.5, def.originY).setScale(1 / RES);
-        this.wsprite = scene.add.image(0, 0, 'bat').setScale(1 / RES).setVisible(false);
-        this.whipSprite = scene.add.image(0, 0, 'whip').setOrigin(0.05, 0.5).setScale(1 / RES).setVisible(false);
+        this.motion = new Motion();
+        this.sprite = Sprites.person(scene, x, z, def.key);
+        this.wsprite = scene.add.image(0, 0, 'bat').setScale(1 / RES).setTint(scene.light).setVisible(false);
+        this.whipSprite = scene.add.image(0, 0, 'whip').setOrigin(0.05, 0.5).setScale(1 / RES).setTint(scene.light).setVisible(false);
     }
 
     // ---- state helpers -----------------------------------------------------------------------
@@ -102,7 +118,7 @@ class Fighter {
             case 'out': break;
         }
         this.scene.clampFighter(this);
-        this.render();
+        this.render(dt);
     }
 
     // ---- control: movement + starting actions -------------------------------------------------
@@ -444,10 +460,12 @@ class Fighter {
     }
 
     // ---- drawing -------------------------------------------------------------------------------
-    render() {
+    render(dt) {
+        if (this.removed) return; // gone for good on this very step
         const s = this.sprite;
         if (this.state === 'out') { s.setVisible(false); this.shadow.setVisible(false); this.wsprite.setVisible(false); this.whipSprite.setVisible(false); return; }
-        s.setFrame(this.frame);
+        const pose = this.motion.pick(this, dt);
+        Sprites.show(s, pose);
         s.x = this.x; s.y = this.z - this.h;
         const face = this.spinFlip ? -this.facing : this.facing;
         s.setFlipX(face < 0);
@@ -456,12 +474,12 @@ class Fighter {
         if (this.state === 'dead') vis = Math.floor(this.t / 70) % 2 === 0;
         else if (this.invuln > 0) vis = Math.floor(this.invuln / 60) % 2 === 0;
         s.setVisible(vis);
-        if (this.flash > 0) s.setTintFill(0xffffff); else s.clearTint();
+        if (this.flash > 0) s.setTintFill(0xffffff); else s.setTint(this.scene.light);
         this.shadow.setPosition(this.x, this.z).setDepth(this.z - 200);
         const shrink = Math.max(0.5, 1 - this.h / 120);
         this.shadow.setScale(this.scale * shrink * (this.frame === 'down' ? 1.5 : 1) / RES, this.scale * shrink / RES).setVisible(true);
 
-        const hand = this.def.hands[this.frame];
+        const hand = Sprites.hand(this.def.key, pose);
         if (this.weapon && vis) {
             this.wsprite.setTexture(this.weapon).setVisible(true);
             this.wsprite.setOrigin(this.weapon === 'bat' ? 0.12 : 0.2, 0.5);
