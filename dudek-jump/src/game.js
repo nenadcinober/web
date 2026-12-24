@@ -22,10 +22,11 @@ class GameScene extends Phaser.Scene {
 
     create() {
         this.ctrl = new Controller(this);
-        this.cam = this.cameras.main;
+        this.cam = setupCamera(this);
         this.cam.setScroll(0, START_SCROLL);
         this.scenery = new Scenery(this);
 
+        this.boards = 0;
         this.plats = []; this.items = []; this.foes = []; this.apples = [];
         this.plats.push({ type: 'ground', x: VW / 2, y: 0, w: 4000, vx: 0 });
         this.top = 0; this.lastX = VW / 2; this.nextFoeY = -3600;
@@ -34,8 +35,8 @@ class GameScene extends Phaser.Scene {
         this.over = false; this.paused = false; this.killer = null;
 
         this.p = { x: VW / 2, y: 0, vx: 0, vy: -JUMP, face: 1, state: 'play', t: 0, throwT: 0, landT: 0 };
-        this.player = this.add.sprite(this.p.x, -PH / 2, 'dudek', 'jump').setScale(PS).setDepth(20);
-        this.stork = this.add.sprite(0, 0, 'roda', 'fly1').setScale(0.9).setDepth(21).setVisible(false);
+        this.player = this.add.sprite(this.p.x, -PH / 2, 'dudek', Art.airFrame(-1)).setScale(PS * TS).setDepth(20);
+        this.stork = this.add.sprite(0, 0, 'roda', 'fly0').setScale(0.9 * TS).setDepth(21).setVisible(false);
         this.generate();
 
         this.hud = this.add.text(22, 14, '0', txt(44, '#f8f2e2', '#2a1a14', 8)).setOrigin(0, 0).setScrollFactor(0).setDepth(60);
@@ -83,8 +84,8 @@ class GameScene extends Phaser.Scene {
     }
 
     makePlat(type, x, y, d) {
-        const tex = { plank: 'p_daska', move: 'p_skrinja', sheaf: 'p_snop', cloud: 'p_oblak' }[type];
-        const spr = this.add.image(x, y - PTOP, tex).setOrigin(0.5, 0).setDepth(10);
+        const tex = { plank: 'p_daska' + this.boards++ * 3 % Art.PLANKS, move: 'p_skrinja', sheaf: 'p_snop', cloud: 'p_oblak' }[type];
+        const spr = this.add.image(x, y - PTOP, tex).setScale(TS).setOrigin(0.5, Art.BOARD_OY).setDepth(10);
         const pl = { type, x, y, w: PW, vx: 0, spr, item: null, dead: false };
         if (type === 'move') pl.vx = (Math.random() < 0.5 ? -1 : 1) * (70 + 140 * d);
         this.plats.push(pl);
@@ -92,9 +93,9 @@ class GameScene extends Phaser.Scene {
     }
 
     addItem(kind, pl, ox) {
-        const spr = kind === 'spring' ? this.add.sprite(0, 0, 'opruga', 'up').setOrigin(0.5, 1)
-            : kind === 'stork' ? this.add.sprite(0, 0, 'roda', 'fly1').play('flap').setScale(0.7)
-            : this.add.image(0, 0, 'srce');
+        const spr = kind === 'spring' ? this.add.sprite(0, 0, 'opruga', 'up').setScale(TS).setOrigin(0.5, 1)
+            : kind === 'stork' ? this.add.sprite(0, 0, 'roda', 'fly0').play('flap').setScale(0.7 * TS)
+            : this.add.image(0, 0, 'srce').setScale(TS);
         spr.setDepth(11);
         const it = { kind, pl, ox, spr, t: Math.random() * 6, dead: false };
         pl.item = it;
@@ -113,11 +114,11 @@ class GameScene extends Phaser.Scene {
         const baseX = rand(160, VW - 160);
         const f = { kind, baseX, x: baseX, y, baseY: y, t: Math.random() * 6, dead: false, hp: kind === 'crni' ? 3 : 1 };
         if (kind === 'crow') {
-            f.spr = this.add.sprite(baseX, y, 'vrana', 'fly1').play('caw').setDepth(12);
+            f.spr = this.add.sprite(baseX, y, 'vrana', 'fly0').play('caw').setScale(TS).setDepth(12);
             f.amp = rand(90, 220); f.speed = rand(1.2, 2.2); f.hw = 26; f.hh = 18; f.cy = 0;
         } else {
-            f.cloud = this.add.image(baseX, y, 'crni_oblak').setOrigin(0.5, 0.3).setDepth(12);
-            f.spr = this.add.sprite(baseX, y, 'crni', 'fall').setOrigin(0.5, 1).setScale(0.95).setDepth(12);
+            f.cloud = this.add.image(baseX, y, 'crni_oblak').setScale(TS).setOrigin(0.5, Art.DARK_OY).setDepth(12);
+            f.spr = this.add.sprite(baseX, y, 'crni', 'menace').setOrigin(0.5, Art.SOLE_OY).setScale(0.95 * TS).setDepth(12);
             f.amp = 160; f.speed = 0.9; f.hw = 26; f.hh = 44; f.cy = -44;
         }
         this.foes.push(f);
@@ -194,15 +195,16 @@ class GameScene extends Phaser.Scene {
         p.throwT -= dt; p.landT -= dt;
         if (c.pressed.throw && p.state !== 'dead' && p.throwT <= 0) this.throwApple();
 
-        const frame = p.state === 'dead' ? 'dead' : p.state === 'fly' ? 'hang' : p.throwT > 0.12 ? 'throw'
-            : p.landT > 0 ? 'squat' : p.vy < 0 ? 'jump' : 'fall';
+        const frame = p.state === 'dead' ? 'dead' : p.state === 'fly' ? 'hang' + Math.floor(p.t * 8) % Art.HANG_N : p.throwT > 0.12 ? 'throw'
+            : p.landT > 0 ? 'squat' : Art.airFrame(p.vy / JUMP);
         const s = this.player;
         s.setFrame(frame).setFlipX(p.face < 0).setPosition(p.x, p.y - PH / 2);
         if (p.state === 'dead') s.angle += dt * 400;
 
         if (p.state === 'fly') {
-            this.stork.setOrigin(p.face > 0 ? 66 / 144 : 78 / 144, 90 / 96).setFlipX(p.face < 0);
-            this.stork.setPosition(p.x + 2 * p.face, p.y - PH + 10);
+            const [gx, gy] = Art.STORK_GRIP;
+            this.stork.setOrigin(p.face > 0 ? gx : 1 - gx, gy).setFlipX(p.face < 0);
+            this.stork.setPosition(p.x + 2 * p.face, p.y - PH - 6);
         }
     }
 
@@ -223,6 +225,7 @@ class GameScene extends Phaser.Scene {
             Sound.play('boing');
         }
         if (pl.type === 'cloud') this.vanishCloud(pl);
+        else if (pl.spr) this.tweens.add({ targets: pl.spr, y: { from: pl.y - PTOP, to: pl.y - PTOP + 5 }, duration: 70, yoyo: true, ease: 'Quad.out' });
     }
 
     breakSheaf(pl) {
@@ -230,7 +233,7 @@ class GameScene extends Phaser.Scene {
         pl.spr.setVisible(false);
         Sound.play('crack');
         for (const [k, dir] of [['p_snop_l', -1], ['p_snop_r', 1]]) {
-            const half = this.add.image(pl.x, pl.y - PTOP, k).setOrigin(0.5, 0).setDepth(10);
+            const half = this.add.image(pl.x, pl.y - PTOP, k).setScale(TS).setOrigin(0.5, Art.BOARD_OY).setDepth(10);
             this.tweens.add({ targets: half, x: pl.x + dir * 40, y: pl.y + 500, angle: dir * 50, alpha: 0, duration: 900, ease: 'Quad.in', onComplete: () => half.destroy() });
         }
         this.burst('slama', pl.x, pl.y, 10);
@@ -239,13 +242,13 @@ class GameScene extends Phaser.Scene {
     vanishCloud(pl) {
         pl.dead = true;
         Sound.play('puff');
-        this.tweens.add({ targets: pl.spr, alpha: 0, scaleX: 1.3, scaleY: 1.3, duration: 350, onComplete: () => pl.spr.destroy() });
+        this.tweens.add({ targets: pl.spr, alpha: 0, scaleX: 1.3 * TS, scaleY: 1.3 * TS, duration: 350, onComplete: () => pl.spr.destroy() });
         this.burst('pahulja', pl.x, pl.y + 10, 8);
     }
 
     burst(tex, x, y, n) {
         for (let i = 0; i < n; i++) {
-            const b = this.add.image(x + rand(-40, 40), y + rand(-6, 10), tex).setDepth(22).setAngle(rand(0, 360));
+            const b = this.add.image(x + rand(-40, 40), y + rand(-6, 10), tex).setScale(TS).setDepth(22).setAngle(rand(0, 360));
             this.tweens.add({ targets: b, x: b.x + rand(-60, 60), y: b.y + rand(40, 160), angle: b.angle + rand(-200, 200), alpha: 0, duration: rand(500, 900), onComplete: () => b.destroy() });
         }
     }
@@ -258,7 +261,7 @@ class GameScene extends Phaser.Scene {
     throwApple() {
         const p = this.p;
         p.throwT = 0.28;
-        const a = this.add.image(p.x + 6 * p.face, p.y - PH + 4, 'jabuka').setDepth(19);
+        const a = this.add.image(p.x + 6 * p.face, p.y - PH + 4, 'jabuka').setScale(TS).setDepth(19);
         this.apples.push({ spr: a, vy: -APPLE_V, vx: p.vx * 0.15 });
         Sound.play('throw');
     }
@@ -275,8 +278,8 @@ class GameScene extends Phaser.Scene {
         const p = this.p;
         p.state = 'play'; p.vy = -560;
         this.stork.setVisible(false).stop();
-        const gone = this.add.sprite(this.stork.x, this.stork.y, 'roda', 'fly1').setOrigin(this.stork.originX, this.stork.originY)
-            .setScale(0.9).setFlipX(p.face < 0).setDepth(21).play('flap');
+        const gone = this.add.sprite(this.stork.x, this.stork.y, 'roda', 'fly0').setOrigin(this.stork.originX, this.stork.originY)
+            .setScale(0.9 * TS).setFlipX(p.face < 0).setDepth(21).play('flap');
         this.tweens.add({ targets: gone, x: gone.x + 500 * p.face, y: gone.y - 500, alpha: 0, duration: 1600, onComplete: () => gone.destroy() });
     }
 
@@ -307,7 +310,7 @@ class GameScene extends Phaser.Scene {
             f.spr.setFlipX(nx < f.x);
             f.x = nx; f.y = f.baseY + Math.sin(f.t * 2.6) * 8;
             f.spr.setPosition(f.x, f.y);
-            if (f.cloud) f.cloud.setPosition(f.x, f.y);
+            if (f.cloud) { f.cloud.setPosition(f.x, f.y); f.spr.angle = Math.sin(f.t * 2) * 4; }
 
             if (p.state === 'dead') continue;
             const cy = f.y + f.cy;
@@ -339,7 +342,7 @@ class GameScene extends Phaser.Scene {
         p.state = 'dead'; p.vy = Math.max(p.vy, -200);
         Sound.stopMusic();
         Sound.play('hit');
-        this.cam.shake(250, 0.01);
+        this.cam.shake(250, 0.01 / (RES * RES)); // Phaser multiplies the shake by the zoom twice
     }
 
     updateApples(dt) {
@@ -386,13 +389,9 @@ class GameScene extends Phaser.Scene {
         if (window.Leaderboard) Leaderboard.gameOver({ game: 'dudek-jump', score: this.score });
 
         const g = this.add.graphics().setScrollFactor(0).setDepth(70);
-        const w = 560, h = 330, x = VW / 2 - w / 2, y = VH / 2 - h / 2;
+        const y = VH / 2 - 165;
         g.fillStyle(0x2a1a14, 0.35).fillRect(0, 0, VW, VH);
-        g.fillStyle(0xf8f2e2, 1).lineStyle(5, 0x2a1a14, 1).fillRoundedRect(x, y, w, h, 18).strokeRoundedRect(x, y, w, h, 18);
-        for (let i = 0; i < 13; i++) {
-            g.fillStyle([0xcc2028, 0x3a9a40, 0x2a5ab0, 0xf2b62a][i % 4], 1);
-            g.fillCircle(x + 40 + i * 40, y + 22, 5); g.fillCircle(x + 40 + i * 40, y + h - 22, 5);
-        }
+        this.add.image(VW / 2, VH / 2, 'ploca').setScale(TS).setScrollFactor(0).setDepth(70);
         const add = (yy, s, size, color) => this.add.text(VW / 2, yy, s, txt(size, color, '#2a1a14', 6)).setOrigin(0.5).setScrollFactor(0).setDepth(71);
         add(y + 74, this.killer === 'crni' ? 'Crni Dudek ga je zrušil!' : this.killer ? 'Joj, vrana ga je zrušila!' : 'Joj, Dudek je opal!', 40, '#cc2028');
         add(y + 140, 'BODOVI ' + this.score, 52, '#f2c230');
