@@ -256,7 +256,6 @@ class GameScene extends Phaser.Scene {
   animate(s) {
     const b = s.ball;
     s.p.forEach((p, i) => { if (this.players[i].tick(p)) this.sand.emitParticleAt(p.x, GROUND + 8, 9); });
-    this.ball.tick(b);
     if (s.events.includes('hit')) {
       const p = s.p[s.side], k = R / (R + BR); // where the two circles touch
       this.players[s.side].hit();
@@ -283,7 +282,7 @@ class GameScene extends Phaser.Scene {
     this.players.forEach((v, i) => {
       v.pose(at[i * 2], at[i * 2 + 1], s.p[i].vy, bx, by, done < 0 ? null : done === i ? 'veselo' : 'tuzno');
     });
-    this.ball.pose(bx, by, Phaser.Math.Linear(this.spin, s.ball.spin, t), Math.hypot(s.ball.vx, s.ball.vy), t);
+    this.ball.pose(bx, by, Phaser.Math.Linear(this.spin, s.ball.spin, t));
 
     if (this.mode === 'demo') return;
     this.hud.show(s.score, s.side, s.state === 'play' ? s.touches : 0);

@@ -179,26 +179,10 @@ const Figures = (() => {
         }
     }
 
-    // ---- the ball on the screen, with a trail when it is hit hard -----------------------------------------
+    // ---- the ball on the screen ---------------------------------------------------------------------------
     class Ball {
-        constructor(scene) {
-            const pic = key => scene.add.image(0, 0, key).setScale(TS);
-            this.shadow = pic('sjena').setDepth(2);
-            this.trail = [0.3, 0.2, 0.1].map((a, i) => pic('lopta').setDepth(3.5).setScale(TS * (0.9 - i * 0.12)).setAlpha(a));
-            this.pic = pic('lopta').setDepth(6); this.sheen = pic('sjaj').setDepth(6);
-            this.was = [];
-        }
-        tick(b) { this.was.unshift([b.x, b.y]); this.was.length = Math.min(this.was.length, 8); }
-        pose(x, y, spin, speed, t) { // t: how far it is from the step before to the last one
-            const h = Math.max(0, GROUND - BR - y);
-            this.shadow.setPosition(x, GROUND + 9).setScale(TS * 0.55 * Math.max(0.4, 1 - h / 800), TS * 0.8).setAlpha(Math.max(0.3, 1 - h / 700));
-            this.pic.setPosition(x, y).setRotation(spin); this.sheen.setPosition(x, y);
-            this.trail.forEach((o, i) => {
-                const n = (i + 1) * 2, a = this.was[n + 1], b = this.was[n], q = a && [Brush.mix(a[0], b[0], t), Brush.mix(a[1], b[1], t)];
-                o.setVisible(!!q && speed > 12.5 && Math.hypot(q[0] - x, q[1] - y) < 130);
-                if (q) o.setPosition(q[0], q[1]).setRotation(spin);
-            });
-        }
+        constructor(scene) { [this.pic, this.sheen] = ['lopta', 'sjaj'].map(key => scene.add.image(0, 0, key).setScale(TS).setDepth(6)); }
+        pose(x, y, spin) { this.pic.setPosition(x, y).setRotation(spin); this.sheen.setPosition(x, y); }
     }
 
     return { build, Player, Ball };
