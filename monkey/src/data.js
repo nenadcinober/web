@@ -223,14 +223,14 @@ const STORY = {
         await G.say('direktor', 'Kopaj, bageru! Za plan! Za Kombinat!', { ms: 1800 });
         // it rolls backwards off the edge of the ada into the Drava
         const b = G.prop('bager');
-        await G.tween({ targets: b, x: b.x + 30, y: b.y - 50, scale: 0.85, duration: 1000, ease: 'Sine.in' });
+        await G.tween({ targets: b, x: b.x + 30, y: b.y - 50, scale: 0.85 * PX, duration: 1000, ease: 'Sine.in' });
         G.sfx('engine');
         b.setDepth(200);
-        await G.tween({ targets: b, x: b.x + 40, y: b.y - 60, scale: 0.7, angle: -12, duration: 800 });
+        await G.tween({ targets: b, x: b.x + 40, y: b.y - 60, scale: 0.7 * PX, angle: -12, duration: 800 });
         G.sfx('splash');
         await G.tween({ targets: b, y: b.y + 90, angle: -20, alpha: 0, duration: 1800, ease: 'Quad.in' });
         for (let i = 0; i < 6; i++) {
-            const m = G.add.image(b.x - 60 + Math.random() * 120, 340, 'pr_mjehur').setScale(0.4 + Math.random() * 0.5).setDepth(210);
+            const m = G.add.image(b.x - 60 + Math.random() * 120, 340, 'pr_mjehur').setScale((0.4 + Math.random() * 0.5) * PX).setDepth(210);
             G.roomObjs.push(m);
             G.tweens.add({ targets: m, y: 300, alpha: 0, duration: 900 + Math.random() * 600, delay: i * 180 });
         }
@@ -289,11 +289,11 @@ const ROOMS = {
             { id: 'kokos', key: 'pr_kokos', x: 616, y: 180, depth: 10, visible: () => !G.flag('kokos_uzeta') },
         ],
         actors: [
-            { id: 'cinober', x: 200, y: 400, face: 'right', scale: 0.82, depth: 400 },
-            { id: 'dudek', x: 566, y: 452, base: 'sit', face: 'right', scale: 0.86, headK: 0.82 },
-            { id: 'joza', x: 742, y: 420, base: 'sit', face: 'left', scale: 0.8, depth: 410, headK: 0.82 },
-            { id: 'lojzek', x: 912, y: 452, base: 'sleep', face: 'left', scale: 0.86, headK: 0.7,
-                frame: () => G.flag('kraj') ? 'sit' : 'sleep', talkFrames: ['sleep'] },
+            { id: 'cinober', x: 200, y: 376, face: 'right', scale: 0.82, depth: 400 },
+            { id: 'dudek', x: 566, y: 452, base: 'sit', face: 'right', scale: 0.86, headK: 0.92 },
+            { id: 'joza', x: 742, y: 420, base: 'sit', face: 'left', scale: 0.8, depth: 410 },
+            { id: 'lojzek', x: 912, y: 452, base: 'sleep', face: 'left', scale: 0.86,
+                frame: () => G.flag('kraj') ? 'sit' : 'sleep' },
             { id: 'regica', x: 330, y: 486, face: 'right', visible: () => G.flag('kraj') },
             { id: 'jaga', x: 420, y: 520, face: 'right', visible: () => G.flag('kraj') },
             { id: 'duka', x: 700, y: 520, face: 'left', visible: () => G.flag('kraj') },
@@ -342,7 +342,7 @@ const ROOMS = {
                     await G.say('lojzek', 'Hrrr... krvavica... hrrr...');
                     await G.say('draz', '...Mislim.');
                 } },
-            { actor: 'cinober', name: N('Cinober', 'Cinobera', 'Cinobera', 'Cinoberu', 'Cinoberom'), walk: [300, 452], face: 'left', hk: 0.7,
+            { actor: 'cinober', name: N('Cinober', 'Cinobera', 'Cinobera', 'Cinoberu', 'Cinoberom'), walk: [300, 452], face: 'left', wk: 0.4, hk: 0.95,
                 look: 'Cinober, birtaš. Ima brke za tri čovjeka i trbuh za četiri.',
                 talk: async () => {
                     await G.say('cinober', 'Kaj bu, mladi?');
@@ -368,7 +368,7 @@ const ROOMS = {
                     ].map(o => ({ ...o, run: o.run && (async () => (await o.run()) || 'more') })));
                 },
                 give: { dinari: async () => STORY.buyRakija(), '*': async () => G.say('cinober', 'Kaj ću ja s tim? Ja primam samo dinare.') } },
-            { actor: 'dudek', name: N('Dudek', 'Dudeka', 'Dudeka', 'Dudeku', 'Dudekom'), walk: [500, 470], face: 'right', hk: 0.8,
+            { actor: 'dudek', name: N('Dudek', 'Dudeka', 'Dudeka', 'Dudeku', 'Dudekom'), walk: [500, 470], face: 'right', hk: 0.86,
                 look: 'Dudek. Najvažniji čovjek v Gruntovcu. To mu je rekla Regica, a Regica ne laže.',
                 talk: async () => {
                     await G.say('dudek', G.flag('gruntovcan') ? 'Kaj još tu delaš? Gruntovnica je na adi!' : 'Gle, Draž. Kaj bu?');
@@ -424,7 +424,7 @@ const ROOMS = {
                     ].map(o => ({ ...o, run: o.run && (async () => (await o.run()) || 'more') })));
                 },
                 give: { '*': async () => { if (G.flag('elders_met')) await STORY.proofs(); else await G.say('dudek', 'Kaj mi to daješ? Reci prvo kaj hoćeš.'); } } },
-            { actor: 'joza', name: N('Joža', 'Jožu', 'Jože', 'Joži', 'Jožom'), walk: [742, 470], face: 'right', hk: 0.7,
+            { actor: 'joza', name: N('Joža', 'Jožu', 'Jože', 'Joži', 'Jožom'), walk: [742, 470], face: 'right',
                 look: 'Joža. Smije se svemu kaj Dudek kaže. Zato su prijatelji.',
                 talk: async () => {
                     const l = ['Pitaj Dudeka. On je tu glavni. Ja sem samo pametniji.',
@@ -433,7 +433,7 @@ const ROOMS = {
                     await G.say('joza', l[(G.st.flags.jozaN = ((G.st.flags.jozaN || 0) + 1)) % l.length]);
                 },
                 give: { '*': async () => G.say('joza', 'Daj to Dudeku. On zna kaj s tim.') } },
-            { actor: 'lojzek', name: N('Lojzek', 'Lojzeka', 'Lojzeka', 'Lojzeku', 'Lojzekom'), walk: [960, 470], face: 'left', hk: 0.6,
+            { actor: 'lojzek', name: N('Lojzek', 'Lojzeka', 'Lojzeka', 'Lojzeku', 'Lojzekom'), walk: [960, 470], face: 'left',
                 look: 'Stari Lojzek. Spi s glavom na stolu. Crveni nos mu svijetli ko lampa.',
                 talk: async () => { G.sfx('snore'); await G.say('lojzek', 'Hrrr... gruntovnica... hrrr... krvavica... hrrr...'); },
                 pull: 'Neću ga buditi. Mamurni Lojzek je gori od Gara.',
@@ -449,10 +449,10 @@ const ROOMS = {
         entries: { start: [540, 470, 'left'], birtija: [852, 424, 'left'], kapelica: [155, 424, 'right'], dvoriste: [30, 470, 'right'], polje: [995, 480, 'left'] },
         actors: [
             { id: 'regica', x: 404, y: 440, face: 'right' },
-            { id: 'duka', x: 664, y: 424, base: 'sit', face: 'left', headK: 0.82 },
+            { id: 'duka', x: 664, y: 424, base: 'sit', face: 'left' },
         ],
         hot: [
-            { name: N('kapelica', 'kapelicu', 'kapelice', 'kapelici', 'kapelicom'), rect: [40, 10, 230, 280], walk: [155, 424],
+            { name: N('kapelica', 'kapelicu', 'kapelice', 'kapelici', 'kapelicom'), rect: [0, 10, 200, 280], walk: [155, 424],
                 look: 'Kapelica svetoga Florijana. Čuva selo od požara. Od Direktora baš i ne.' },
             { name: N('vrata kapelice', 'vrata kapelice', 'vrata kapelice', 'vratima kapelice', 'vratima kapelice'), rect: [118, 288, 74, 96], walk: [155, 424],
                 exit: { room: 'kapelica', entry: 'start' } },
@@ -501,7 +501,7 @@ const ROOMS = {
                     ].map(o => ({ ...o, run: o.run && (async () => (await o.run()) || 'more') })));
                 },
                 give: { pita: 'Bolje da joj ju ne vraćam. Treba mi za kušnju.', '*': async () => G.say('regica', 'Hvala, Draž, ali ne treba mi to.') } },
-            { actor: 'duka', name: N('Đuka', 'Đuku', 'Đuke', 'Đuki', 'Đukom'), walk: [760, 450], face: 'left', hk: 0.75,
+            { actor: 'duka', name: N('Đuka', 'Đuku', 'Đuke', 'Đuki', 'Đukom'), walk: [760, 450], face: 'left',
                 look: 'Đuka. Najlijeniji čovjek v Podravini. A to je velika konkurencija.',
                 talk: async () => {
                     await G.say('duka', 'Aaah... Draž. Kaj hoćeš? Brzo, umoran sem.');
@@ -593,7 +593,7 @@ const ROOMS = {
             { id: 'lopata', key: 'pr_lopata', x: 760, y: 406, depth: 301, visible: () => G.flag('stagalj_otvoren') && !G.flag('lopata_uzeta') },
         ],
         actors: [
-            { id: 'garo', x: 590, y: 474, base: 'sit', face: 'left', scale: 0.95, perspective: false, headK: 0.75, noTalk: false,
+            { id: 'garo', x: 590, y: 474, base: 'sit', face: 'left', scale: 0.95, perspective: false,
                 frame: () => G.flag('garo_spi') ? 'sleep' : 'sit', talkFrames: ['bark', 'growl'] },
         ],
         enter: async () => {
@@ -647,7 +647,7 @@ const ROOMS = {
                     await G.addItem('pita');
                     await G.say('draz', 'Oprosti, Regica. Kušnja je kušnja.');
                 } },
-            { actor: 'garo', name: N('Garo', 'Gara', 'Gara', 'Garu', 'Garom'), walk: [470, 470], face: 'right', wk: 0.8, hk: 0.8,
+            { actor: 'garo', name: N('Garo', 'Gara', 'Gara', 'Garu', 'Garom'), walk: [470, 470], face: 'right',
                 look: () => G.say('draz', G.flag('garo_spi') ? 'Garo spi ko janjec. Hrče ko Lojzek.' : 'Garo. Pas s više zubi neg pameti. Čuva Regičinu bučnicu i štagalj.'),
                 talk: async () => {
                     if (G.flag('garo_spi')) return G.say('draz', 'Bolje da ga ne budim.');

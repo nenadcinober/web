@@ -1,7 +1,6 @@
 // The point-and-click engine: rooms, walking, the nine verbs, inventory, speech, dialogue
 // choices and the battle of wits. Room content and the story live in data.js; scripts there
 // talk to the engine through the global G (the running GameScene).
-const FONT = '"Lilita One", Georgia, sans-serif';
 const SAVE_KEY = 'monkey.save.v1';
 let G = null;
 
@@ -77,6 +76,7 @@ class GameScene extends Phaser.Scene {
         this.roomObjs = [];
 
         this.cameras.main.setBackgroundColor('#000000');
+        setupCamera(this);
         this.buildUI();
 
         this.input.on('pointermove', p => this.onMove(p));
@@ -102,80 +102,77 @@ class GameScene extends Phaser.Scene {
 
     // ---- UI ----------------------------------------------------------------------------------
     buildUI() {
-        const g = this.add.graphics().setDepth(5000);
-        g.fillStyle(0x1e1410, 1).fillRect(0, SH, VW, VH - SH);
-        g.fillStyle(0x2a1c14, 1).fillRect(0, SH, VW, 34);
-        // embroidered border along the top of the panel
-        g.fillStyle(0xc8241c, 1).fillRect(0, SH, VW, 4);
-        for (let i = 0; i < 64; i++) { g.fillStyle(i % 2 ? 0x2a5ab0 : 0xf2c030, 1); g.fillCircle(8 + i * 16, SH + 6, 2.2); }
-        this.uiG = g;
-        this.sentence = this.add.text(VW / 2, SH + 21, '', { fontFamily: FONT, fontSize: '22px', color: '#9be0c8' }).setOrigin(0.5).setDepth(5002);
+        const at = (o, depth) => o.setDepth(depth);
+        at(Ui.pic(this, 'ploca', 0, SH).setOrigin(0, 0), 5000);
+        this.sentence = at(txt(this, VW / 2, SH + 19, '', 19, Ui.CREAM), 5002);
 
         this.verbBtns = VERBS.map(([id, label], i) => {
             const col = i % 3, row = Math.floor(i / 3);
             const r = { id, x: 14 + col * 138, y: SH + 44 + row * 60, w: 130, h: 52 };
-            r.txt = this.add.text(r.x + r.w / 2, r.y + r.h / 2, label, { fontFamily: FONT, fontSize: '24px', color: '#d8c898' }).setOrigin(0.5).setDepth(5002);
+            r.img = at(Ui.pic(this, 'glagol0', r.x + r.w / 2, r.y + r.h / 2), 5001);
+            r.txt = at(txt(this, r.x + r.w / 2, r.y + r.h / 2, label, 20, Ui.BROWN, null), 5002);
             return r;
         });
-        this.verbG = this.add.graphics().setDepth(5001);
 
         this.invSlots = [];
         for (let r = 0; r < 2; r++) for (let c = 0; c < 6; c++) {
             const s = { x: 436 + c * 88, y: SH + 46 + r * 88, w: 82, h: 80 };
-            s.img = this.add.image(s.x + s.w / 2, s.y + s.h / 2, 'it_lopata').setDepth(5003).setVisible(false);
+            s.back = at(Ui.pic(this, 'dzep0', s.x + s.w / 2, s.y + s.h / 2), 5001);
+            s.img = at(this.add.image(s.x + s.w / 2, s.y + s.h / 2, 'it_lopata').setScale(PX), 5003).setVisible(false);
             this.invSlots.push(s);
         }
-        this.invG = this.add.graphics().setDepth(5001);
         this.arrows = [
             { dir: -1, x: 968, y: SH + 46, w: 44, h: 80 },
             { dir: 1, x: 968, y: SH + 134, w: 44, h: 80 },
         ];
-        this.arrowT = this.arrows.map(a => this.add.text(a.x + a.w / 2, a.y + a.h / 2, a.dir < 0 ? '▲' : '▼', { fontFamily: FONT, fontSize: '26px', color: '#d8c898' }).setOrigin(0.5).setDepth(5002));
+        const arrow = a => Ui.pic(this, 'strelica', a.x + a.w / 2, a.y + a.h / 2).setFlipY(a.dir > 0);
+        for (const a of this.arrows) a.img = at(arrow(a), 5001);
 
         // dialogue choices take over the whole panel
+        this.choiceBack = at(Ui.pic(this, 'izbor', 0, SH + 38).setOrigin(0, 0), 5002).setVisible(false);
         this.choiceT = [];
-        for (let i = 0; i < 6; i++) this.choiceT.push(this.add.text(24, SH + 44 + i * 36, '', { fontFamily: FONT, fontSize: '22px', color: '#c8a8f8', wordWrap: { width: 940 } }).setDepth(5003).setVisible(false));
-        this.choiceArrows = [this.add.text(990, SH + 54, '▲', { fontFamily: FONT, fontSize: '26px', color: '#d8c898' }).setOrigin(0.5).setDepth(5003).setVisible(false),
-                             this.add.text(990, SH + 200, '▼', { fontFamily: FONT, fontSize: '26px', color: '#d8c898' }).setOrigin(0.5).setDepth(5003).setVisible(false)];
+        for (let i = 0; i < 6; i++) this.choiceT.push(at(txt(this, 26, SH + 52 + i * 28, '', 19, Ui.BROWN, null, { align: 'left', wordWrap: { width: 930 } }).setOrigin(0, 0), 5003).setVisible(false));
+        this.choiceArrows = this.arrows.map(a => at(arrow(a), 5003).setVisible(false));
 
-        this.mute = this.add.text(VW - 10, 8, Sound.muted ? '♪̸' : '♪', { fontFamily: FONT, fontSize: '24px', color: '#ffffff', stroke: '#000', strokeThickness: 4 }).setOrigin(1, 0).setDepth(6000);
-        this.note = this.add.text(12, 10, '', { fontFamily: FONT, fontSize: '20px', color: '#ffe680', stroke: '#2a1a14', strokeThickness: 5 }).setDepth(6000);
-        this.banner = this.add.text(VW / 2, 18, '', { fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#2a1a14', strokeThickness: 7 }).setOrigin(0.5, 0).setDepth(6000);
+        this.mute = at(Ui.pic(this, 'nota1', VW - 25, 24), 6000);
+        this.showMute();
+        this.note = at(txt(this, 12, 10, '', 18, '#ffe680').setOrigin(0, 0), 6000);
+        this.banner = at(txt(this, VW / 2, 16, '', 27).setOrigin(0.5, 0), 6000);
         this.fader = this.add.rectangle(0, 0, VW, VH, 0x000000, 1).setOrigin(0, 0).setDepth(9000).setAlpha(0);
         this.drawUI();
     }
+    showMute() { this.mute.setTexture('ui/nota' + (Sound.muted ? 0 : 1)); }
 
     drawUI() {
-        const g = this.verbG, ig = this.invG;
-        g.clear(); ig.clear();
         const inChoice = !!this.choiceMode;
-        const dim = this.busy && !inChoice;
+        const faint = this.busy && !inChoice ? 0.55 : 1;
+        this.choiceBack.setVisible(inChoice);
         const hv = this.hover;
         const hint = hv && hv.kind === 'hot' ? this.defaultVerb(hv.ref) : null;
         for (const b of this.verbBtns) {
-            b.txt.setVisible(!inChoice);
+            b.txt.setVisible(!inChoice); b.img.setVisible(!inChoice);
             if (inChoice) continue;
             const active = this.verb === b.id, over = hv && hv.kind === 'verb' && hv.ref === b;
-            g.fillStyle(active ? 0x5a2a1a : 0x2e2018, dim ? 0.4 : 1).fillRoundedRect(b.x, b.y, b.w, b.h, 10);
-            g.lineStyle(2, active ? 0xf2c030 : 0x5a4030, dim ? 0.4 : 1).strokeRoundedRect(b.x, b.y, b.w, b.h, 10);
-            b.txt.setColor(active ? '#ffd24a' : over ? '#ffffff' : hint === b.id ? '#ffeab0' : '#d8c898').setAlpha(dim ? 0.4 : 1);
+            b.img.setTexture('ui/glagol' + (active ? 1 : 0)).setAlpha(faint);
+            const col = active ? Ui.GOLD : over || hint === b.id ? Ui.RED : Ui.BROWN;
+            if (col !== b.col) b.txt.setColor(b.col = col); // paints the word again, so only when needed
+            b.txt.setAlpha(faint);
         }
         const inv = this.st.inv;
         const maxScroll = Math.max(0, Math.ceil((inv.length - 12) / 6));
         this.invScroll = Math.min(this.invScroll, maxScroll);
         this.invSlots.forEach((s, i) => {
             const item = inv[this.invScroll * 6 + i];
+            s.back.setVisible(!inChoice);
             if (inChoice) { s.img.setVisible(false); return; }
             const over = hv && hv.kind === 'item' && hv.slot === s;
-            ig.fillStyle(over ? 0x4a3020 : 0x2e2018, dim ? 0.4 : 1).fillRoundedRect(s.x, s.y, s.w, s.h, 8);
-            ig.lineStyle(2, this.obj1 && this.obj1.item === item ? 0xf2c030 : 0x5a4030, dim ? 0.4 : 1).strokeRoundedRect(s.x, s.y, s.w, s.h, 8);
-            if (item) s.img.setTexture('it_' + ITEMS[item].icon).setVisible(true).setAlpha(dim ? 0.4 : 1);
+            s.back.setTexture('ui/dzep' + (over || (item && this.obj1 && this.obj1.item === item) ? 1 : 0)).setAlpha(faint);
+            if (item) s.img.setTexture('it_' + ITEMS[item].icon).setVisible(true).setAlpha(faint);
             else s.img.setVisible(false);
         });
-        this.arrows.forEach((a, i) => {
+        this.arrows.forEach(a => {
             const on = a.dir < 0 ? this.invScroll > 0 : this.invScroll < maxScroll;
-            this.arrowT[i].setVisible(!inChoice).setAlpha(on ? (dim ? 0.4 : 1) : 0.15);
-            if (!inChoice) ig.fillStyle(0x2e2018, 1).fillRoundedRect(a.x, a.y, a.w, a.h, 8);
+            a.img.setVisible(!inChoice).setAlpha(on ? faint : 0.4);
         });
         this.updateSentence();
     }
@@ -204,15 +201,16 @@ class GameScene extends Phaser.Scene {
         const R = ROOMS[id];
         this.input.setDefaultCursor('crosshair');
         if (this.bg && this.fader.alpha < 1) await this.fade(1, 220);
-        this.roomObjs.forEach(o => o.destroy());
+        this.roomObjs.forEach(o => { this.tweens.killTweensOf(o); o.destroy(); });
         this.roomObjs = [];
         this.moving.clear();
         this.room = R; this.st.room = id;
-        this.bg = this.add.image(0, 0, Backgrounds.ensure(this, id)).setOrigin(0, 0).setDepth(-1000);
-        this.roomObjs.push(this.bg);
+        this.bg = Backgrounds.show(this, id);
+        this.life = Life.start(this, id);
+        this.roomObjs.push(...this.bg, ...this.life.objs);
         this.props = {};
         for (const p of R.props || []) {
-            const s = this.add.image(p.x, p.y, p.key).setOrigin(...(p.origin || [0.5, 1])).setDepth(p.depth != null ? p.depth : p.y);
+            const s = this.add.image(p.x, p.y, p.key).setScale(PX).setOrigin(...(p.origin || [0.5, 1])).setDepth(p.depth != null ? p.depth : p.y);
             if (p.alpha != null) s.setAlpha(p.alpha);
             s.def = p;
             this.props[p.id] = s;
@@ -220,19 +218,12 @@ class GameScene extends Phaser.Scene {
         }
         this.actors = {};
         for (const a of R.actors || []) {
-            const key = 'ch_' + (a.char || a.id);
-            const s = this.add.sprite(a.x, a.y, key, a.base || 'stand').setOrigin(0.5, 1);
-            s.def = a; s.base = a.base || 'stand';
-            s.setFlipX(a.face === 'left');
-            s.setScale(a.scale || this.scaleAt(a.y));
-            s.setDepth(a.depth != null ? a.depth : a.y);
-            this.actors[a.id] = s;
-            this.roomObjs.push(s);
+            const s = this.addActor(a, a.x, a.y);
+            s.setFlipX(a.face === 'left').setDepth(a.depth != null ? a.depth : a.y);
+            Figures.resize(s, a.scale || this.scaleAt(a.y));
         }
-        const p = this.add.sprite(0, 0, 'ch_draz', 'stand').setOrigin(0.5, 1);
-        p.base = 'stand'; p.def = { id: 'draz', col: Art.CHARS.draz.col };
-        this.player = p; this.actors.draz = p;
-        this.roomObjs.push(p);
+        const p = this.addActor({ id: 'draz' }, 0, 0);
+        this.player = p;
         const e = pos || (R.entries[entry] || R.entries.start);
         this.placePlayer(e[0], e[1], e[2]);
         p.setVisible(!R.noPlayer);
@@ -244,9 +235,18 @@ class GameScene extends Phaser.Scene {
         this.save();
     }
 
+    addActor(def, x, y) {
+        const s = Figures.put(this, def.id, def.base || 'stand', x, y);
+        s.def = def;
+        this.actors[def.id] = s;
+        this.roomObjs.push(s);
+        if (s.shadow) this.roomObjs.push(s.shadow);
+        return s;
+    }
     placePlayer(x, y, face) {
         const p = this.player;
-        p.setPosition(x, y).setScale(this.scaleAt(y)).setDepth(y);
+        p.setPosition(x, y).setDepth(y);
+        Figures.resize(p, this.scaleAt(y));
         if (face) p.setFlipX(face === 'left');
     }
 
@@ -278,8 +278,8 @@ class GameScene extends Phaser.Scene {
         if (h.actor) {
             const s = this.actors[h.actor];
             if (!s || !s.visible) return null;
-            const w = s.displayWidth * (h.wk || 0.46), hh = s.displayHeight * (h.hk || 0.92);
-            return [s.x - w / 2 + (h.dx || 0) * (s.flipX ? -1 : 1) * s.scaleX, s.y - hh, w, hh];
+            const box = Figures.box(s), w = s.displayWidth * (h.wk || box.w), hh = s.displayHeight * (h.hk || box.h);
+            return [s.x - w / 2 + box.dx * (s.flipX ? -1 : 1) * s.size, s.y - hh, w, hh];
         }
         if (h.prop) {
             const s = this.props[h.prop];
@@ -331,8 +331,9 @@ class GameScene extends Phaser.Scene {
     onMove(p) {
         if (this.busy && !this.choiceMode) { if (this.hover) { this.hover = null; this.drawUI(); } return; }
         let hv = null;
-        if (p.y < SH) { if (!this.choiceMode) { const h = this.hotAt(p.x, p.y); if (h) hv = { kind: 'hot', ref: h }; } }
-        else hv = this.uiAt(p.x, p.y);
+        const x = p.x * PX, y = p.y * PX;
+        if (y < SH) { if (!this.choiceMode) { const h = this.hotAt(x, y); if (h) hv = { kind: 'hot', ref: h }; } }
+        else hv = this.uiAt(x, y);
         const same = (a, b) => (!a && !b) || (a && b && a.kind === b.kind && a.ref === b.ref && a.item === b.item && a.idx === b.idx && a.slot === b.slot);
         if (!same(hv, this.hover)) {
             this.hover = hv;
@@ -343,28 +344,29 @@ class GameScene extends Phaser.Scene {
 
     onDown(p) {
         Sound.init();
-        if (p.y < 44 && p.x > VW - 50) { const m = Sound.toggleMute(); this.mute.setText(m ? '♪̸' : '♪'); return; }
+        const x = p.x * PX, y = p.y * PX;
+        if (y < 44 && x > VW - 50) { Sound.toggleMute(); this.showMute(); return; }
         if (this.choiceMode) {
-            const u = p.y >= SH ? this.uiAt(p.x, p.y) : null;
+            const u = y >= SH ? this.uiAt(x, y) : null;
             if (u && u.kind === 'choice') this.pickChoice(u.idx);
             else if (u && u.kind === 'cscroll') { this.choiceMode.scroll = Math.max(0, Math.min(this.choiceMode.scroll + u.dir, Math.max(0, this.choiceMode.opts.length - 6))); this.drawChoices(); }
             return;
         }
         if (this.busy) { this.skipSpeech(); return; }
         const right = p.rightButtonDown();
-        if (p.y < SH) {
-            const h = this.hotAt(p.x, p.y);
+        if (y < SH) {
+            const h = this.hotAt(x, y);
             if (h) {
                 if (right) this.activate(this.defaultVerb(h), { kind: 'hot', ref: h }, true);
                 else this.activate(this.verb, { kind: 'hot', ref: h });
             } else {
                 if (!(this.obj1 && !right)) { this.verb = 'walk'; this.obj1 = null; }
-                this.walkPlayer(p.x, p.y);
+                this.walkPlayer(x, y);
                 this.drawUI();
             }
             return;
         }
-        const u = this.uiAt(p.x, p.y);
+        const u = this.uiAt(x, y);
         if (!u) return;
         Sound.play('click');
         if (u.kind === 'verb') { this.verb = u.ref.id; this.obj1 = null; this.drawUI(); }
@@ -378,7 +380,7 @@ class GameScene extends Phaser.Scene {
 
     onKey(e) {
         if (e.key === '.' || e.key === 'Escape' || e.key === ' ') { if (this.busy) this.skipSpeech(); }
-        if (e.key === 'm' || e.key === 'M') { const m = Sound.toggleMute(); this.mute.setText(m ? '♪̸' : '♪'); }
+        if (e.key === 'm' || e.key === 'M') { Sound.toggleMute(); this.showMute(); }
         if (this.choiceMode && /^[1-6]$/.test(e.key)) this.pickChoice(parseInt(e.key, 10) - 1);
     }
 
@@ -489,10 +491,11 @@ class GameScene extends Phaser.Scene {
 
     update(time, dtMs) {
         const dt = Math.min(dtMs, 50) / 1000;
+        if (this.life) this.life.tick(time / 1000);
         for (const s of this.moving) {
             const m = s.mv;
             const dx = m.tx - s.x, dy = m.ty - s.y, d = Math.hypot(dx, dy * 1.6);
-            const sc = s === this.player || s.def.perspective !== false ? s.scaleY : 1;
+            const sc = s === this.player || s.def.perspective !== false ? s.size : 1;
             const step = m.speed * Math.max(0.5, sc) * dt;
             if (d <= step || d < 1) {
                 s.setPosition(m.tx, m.ty);
@@ -502,29 +505,27 @@ class GameScene extends Phaser.Scene {
             } else {
                 s.x += dx / d * step; s.y += dy * 1.6 / d * step / 1.6;
                 m.acc += step;
-                const stride = 15 * Math.max(0.5, sc);
-                while (m.acc > stride) { m.acc -= stride; m.f = (m.f + 1) % 6; }
+                const stride = Figures.STRIDE * Math.max(0.5, sc);
+                while (m.acc > stride) { m.acc -= stride; m.f = (m.f + 1) % Figures.WALK; }
                 s.setFrame('walk' + m.f);
             }
-            if (s.def.perspective !== false) s.setScale(this.scaleAt(s.y));
+            if (s.def.perspective !== false) Figures.resize(s, this.scaleAt(s.y));
             s.setDepth(s.def.depth != null ? s.def.depth : s.y);
         }
+        for (const id in this.actors) Figures.idle(this.actors[id], time);
     }
 
     // ---- speech ------------------------------------------------------------------------------
     say(who, text, opts = {}) {
         const s = this.actors[who];
-        const col = (s && s.def && (s.def.col || (Art.CHARS[s.def.char || s.def.id] || {}).col)) || '#ffffff';
+        const col = s ? s.col : '#ffffff';
         this.skipSpeech(true);
         if (this.heldText) { this.heldText.destroy(); this.heldText = null; }
-        const t = this.add.text(0, 0, text, {
-            fontFamily: FONT, fontSize: '25px', color: col, stroke: '#1a0e08', strokeThickness: 6, align: 'center',
-            wordWrap: { width: 560 }, lineSpacing: -2,
-        }).setOrigin(0.5, 1).setDepth(7000);
+        const t = txt(this, 0, 0, text, 22, col, '#1a0e08', { strokeThickness: 6, wordWrap: { width: 560 } }).setOrigin(0.5, 1).setDepth(7000);
         let hx = VW / 2, hy = 120;
         if (s && s.visible) {
             hx = s.x;
-            hy = s.y - s.displayHeight * (s.def.headK || 0.92) - 8;
+            hy = s.y - s.displayHeight * (s.def.headK || Figures.box(s).head) - 8;
         }
         hx = Math.max(t.width / 2 + 10, Math.min(VW - t.width / 2 - 10, hx));
         hy = Math.max(t.height + 6, hy);
@@ -533,9 +534,9 @@ class GameScene extends Phaser.Scene {
         let talkTimer = null;
         if (s && s.visible && !s.def.noTalk) {
             s.talking = true;
-            const base = s.base || 'stand';
-            const frames = base.startsWith('sit') ? ['sittalk', 'sittalk2', 'sit', 'sittalk2'] : base === 'sit' ? ['sittalk'] :
-                s.def.talkFrames || (base === 'stand' ? ['talk', 'talk2', 'stand', 'talk2'] : [base]);
+            const base = s.base;
+            const frames = base === 'sleep' ? [base] : s.def.talkFrames ||
+                (base === 'sit' ? ['sittalk', 'sittalk2', 'sit', 'sittalk2'] : base === 'stand' ? ['talk', 'talk2', 'stand', 'talk2'] : [base]);
             let i = 0;
             talkTimer = this.time.addEvent({ delay: 140, loop: true, callback: () => { if (!s.mv) s.setFrame(frames[i++ % frames.length]); } });
         }
@@ -547,7 +548,7 @@ class GameScene extends Phaser.Scene {
                 if (opts.hold) this.heldText = t;
                 else t.destroy();
                 if (talkTimer) talkTimer.remove();
-                if (s) { s.talking = false; if (!s.mv && s.active) s.setFrame(s.base || 'stand'); }
+                if (s) { s.talking = false; if (!s.mv && s.active) s.setFrame(s.base); }
                 resolve();
             };
             const timer = this.time.delayedCall(ms, done);
@@ -580,11 +581,11 @@ class GameScene extends Phaser.Scene {
             const o = cm && cm.opts[cm.scroll + i];
             if (!o) { t.setVisible(false).setText(''); return; }
             const over = this.hover && this.hover.kind === 'choice' && this.hover.idx === i;
-            t.setVisible(true).setText((cm.scroll + i + 1) + '. ' + o.t).setColor(over ? '#ffffff' : o.dim ? '#8a7aa8' : '#c8a8f8');
+            t.setVisible(true).setText((cm.scroll + i + 1) + '. ' + o.t).setColor(over ? Ui.RED : o.dim ? '#a08a74' : Ui.BROWN);
         });
         // long lines wrap: lay them out one below the other
-        let y = SH + 44;
-        this.choiceT.forEach(t => { t.setY(y); if (t.visible) y += Math.max(30, t.height + 4); });
+        let y = SH + 52;
+        this.choiceT.forEach(t => { t.setY(y); if (t.visible) y += t.height + 2; });
         const many = cm && cm.opts.length > 6;
         this.choiceArrows[0].setVisible(!!many).setAlpha(many && cm.scroll > 0 ? 1 : 0.2);
         this.choiceArrows[1].setVisible(!!many).setAlpha(many && cm.scroll < cm.opts.length - 6 ? 1 : 0.2);
@@ -646,7 +647,7 @@ class GameScene extends Phaser.Scene {
     async card(lines, ms = 2600, hold = false) {
         // a black title card for passing time
         await this.fade(1, 400);
-        const t = this.add.text(VW / 2, VH / 2, lines, { fontFamily: FONT, fontSize: '34px', color: '#f4e8c8', align: 'center', wordWrap: { width: 800 }, lineSpacing: 6 }).setOrigin(0.5).setDepth(9500).setAlpha(0);
+        const t = txt(this, VW / 2, VH / 2, lines, 28, '#f4e8c8', null, { wordWrap: { width: 800 }, lineSpacing: 6 }).setDepth(9500).setAlpha(0);
         await this.tween({ targets: t, alpha: 1, duration: 400 });
         await new Promise(r => {
             const tm = this.time.delayedCall(ms, r);
