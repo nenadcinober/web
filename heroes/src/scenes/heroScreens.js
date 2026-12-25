@@ -20,6 +20,7 @@ class HeroScreen extends Phaser.Scene {
     init(d) { this.heroId = d.heroId; this.onClose = d.onClose; this.townId = d.town; }
     create() {
         this.input.mouse.disableContextMenu();
+        UI.sharp(this);
         this._modalDepth = 0; this._modals = 0;
         this.add.rectangle(0, 0, VW, VH, 0x000000, 0.6).setOrigin(0).setInteractive();
         this.root = null;
@@ -147,6 +148,7 @@ class ExchangeScene extends Phaser.Scene {
     init(d) { this.aId = d.a; this.bId = d.b; this.onClose = d.onClose; }
     create() {
         this.input.mouse.disableContextMenu();
+        UI.sharp(this);
         this._modalDepth = 0; this._modals = 0;
         this.add.rectangle(0, 0, VW, VH, 0x000000, 0.6).setOrigin(0).setInteractive();
         this.draw();

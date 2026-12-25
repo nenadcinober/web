@@ -2,16 +2,33 @@
 const UI = {
     GOLD: 0xd8b860, GOLDS: '#f0d890', TXT: '#f0e6c8', DIM: '#a89878',
     init(scene) {
-        const [c, x] = Art.canvas(128, 128);
-        const r = Art.rnd(42);
-        x.fillStyle = '#3a2818'; x.fillRect(0, 0, 128, 128);
-        for (let i = 0; i < 900; i++) { x.fillStyle = r() < 0.5 ? 'rgba(0,0,0,0.12)' : 'rgba(255,220,160,0.05)'; x.fillRect(r() * 128, r() * 128, 2 + r() * 3, 1 + r() * 2); }
-        Art.add(scene, 'panelbg', c);
-        const [c2, x2] = Art.canvas(128, 128);
-        x2.fillStyle = '#5a4a3a'; x2.fillRect(0, 0, 128, 128);
-        for (let i = 0; i < 40; i++) { const w = 20 + r() * 30, h = 12 + r() * 8; Art.rrect(x2, r() * 128 - 10, r() * 128 - 6, w, h, 3, `rgba(${90 + r() * 30},${76 + r() * 20},${60 + r() * 20},1)`, 1, 'rgba(20,10,0,0.6)'); }
-        Art.add(scene, 'stonebg', c2);
+        const { paint, curve, line, oval, leaf, flower, solid, ovalPath, pick, INK } = Brush, S = 128;
+        // boards painted dark, and stones: both join on every side
+        const tile = (key, seed, f) => { const [c, x] = Brush.canvas(S, S); f(x, Brush.rng(seed)); Brush.register(scene, key, c); };
+        const around = (x, u, v, w, h, f) => { for (const a of [0, -S]) for (const b of [0, -S]) if (u + a + w > 0 && v + b + h > 0) { x.save(); x.translate(u + a, v + b); f(); x.restore(); } };
+        tile('panelbg', 42, (x, R) => {
+            for (let i = 0; i < 4; i++) {
+                x.fillStyle = ['#4a2a20', '#432419', '#4e2d22', '#46271c'][i]; x.fillRect(0, i * 32, S, 32);
+                for (let j = 0; j < 5; j++) curve(x, `M0 ${i * 32 + 4 + j * 6}q32 ${R() * 5 - 2.5} 64 0t64 0`, 0.9, j % 2 ? 'rgba(20,6,8,0.4)' : 'rgba(224,150,90,0.13)');
+                line(x, [[0, i * 32], [S, i * 32]], 1.6, 'rgba(18,6,10,0.75)'); line(x, [[0, i * 32 + 1.6], [S, i * 32 + 1.6]], 0.8, 'rgba(240,180,120,0.18)');
+                const u = 14 + R() * 100; oval(x, u, i * 32 + 16, 3.4, 2, 'rgba(24,8,8,0.28)', 0); x.lineWidth = 0.8; x.strokeStyle = 'rgba(230,160,100,0.12)'; x.stroke(ovalPath(u, i * 32 + 16, 7, 4.4));
+            }
+        });
+        tile('stonebg', 7, (x, R) => {
+            x.fillStyle = '#2e2434'; x.fillRect(0, 0, S, S);
+            for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) { const u = j * 32 + (i % 2) * 16, v = i * S / 6, col = pick(R, ['#5e5468', '#685a68', '#564c62', '#6c6070']); around(x, u, v, 34, 24, () => { solid(x, Brush.boxPath(1.4, 1.4, 29, 18.4, 5), col, 1, 2, 0.3, 0.22); }); }
+        });
+        // a sprig for the corners of a panel, growing to the right and down
+        Brush.sprite(scene, 'sprig', 40, 40, x => {
+            for (const d of ['M6 6Q20 3 34 8', 'M6 6Q3 20 8 34']) { curve(x, d, 3.2, INK); curve(x, d, 1.6, '#5a9a3c'); }
+            for (const [u, v, r] of [[18, 5, -0.7], [26, 6, 0.8], [34, 8, 0.2], [5, 18, 2.2], [6, 26, 0.8], [8, 34, 1.4]]) leaf(x, u, v, 9, 3.6, r, '#6cb84a', 0.9);
+            flower(x, 9, 9, 7.6, '#e8412e', '#ffd84a'); flower(x, 22, 7, 3.6, '#fff6e4'); flower(x, 7, 22, 3.6, '#fff6e4');
+        });
     },
+    tile(scene, x, y, w, h, key) { return scene.add.tileSprite(x, y, w, h, key).setOrigin(0).setTileScale(1 / Brush.K); },
+    // every scene is laid out at 1024 x 768 and shown Brush.K times larger
+    sharp(scene) { scene.cameras.main.setZoom(Brush.K).setOrigin(0); },
+    at(p) { return { x: p.x / Brush.K, y: p.y / Brush.K }; },
     text(scene, x, y, s, size = 16, color = UI.TXT, opts = {}) {
         const t = scene.add.text(x, y, s, Object.assign({
             fontFamily: opts.title ? TFONT : FONT, fontSize: size + 'px', color,
@@ -20,22 +37,21 @@ const UI = {
         }, opts.style || {}));
         if (opts.origin !== undefined) t.setOrigin(...[].concat(opts.origin));
         if (opts.bold) t.setFontStyle('bold');
+        t.setResolution(Brush.K);
         return t;
     },
     panel(scene, x, y, w, h, opts = {}) {
         const c = scene.add.container(x, y);
-        const bg = scene.add.tileSprite(0, 0, w, h, opts.stone ? 'stonebg' : 'panelbg').setOrigin(0);
-        const g = scene.add.graphics();
-        g.lineStyle(3, 0x000000, 1).strokeRect(0, 0, w, h);
-        g.lineStyle(2, UI.GOLD, 1).strokeRect(2, 2, w - 4, h - 4);
-        g.lineStyle(1, 0x6a5020, 1).strokeRect(5, 5, w - 10, h - 10);
+        const bg = UI.tile(scene, 0, 0, w, h, opts.stone ? 'stonebg' : 'panelbg');
+        const g = UI.frame(scene, 2, 2, w - 4, h - 4);
         c.add([bg, g]);
-        if (opts.alpha) bg.setAlpha(opts.alpha);
+        if (w >= 300 && h >= 150 && !opts.plain) for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) c.add(scene.add.image(fx ? w - 1 : 1, fy ? h - 1 : 1, 'sprig').setOrigin(fx, fy).setScale(0.82).setFlip(!!fx, !!fy));
         return c;
     },
-    frame(scene, x, y, w, h, color = UI.GOLD, width = 2) {
+    // a gilded lath with an ink line on both sides
+    frame(scene, x, y, w, h) {
         const g = scene.add.graphics();
-        g.lineStyle(width, color, 1).strokeRect(x, y, w, h);
+        for (const [t, c] of [[6, 0x1c1018], [3.4, 0xc08a2c], [1.4, 0xffe08a]]) g.lineStyle(t, c, 1).strokeRect(x, y, w, h);
         return g;
     },
     button(scene, x, y, w, h, label, onClick, opts = {}) {
@@ -44,10 +60,10 @@ const UI = {
         let disabled = !!opts.disabled, hover = false;
         const draw = () => {
             g.clear();
-            const top = disabled ? 0x4a4038 : hover ? 0x8a5a2a : 0x6a4020, bot = disabled ? 0x2a2420 : hover ? 0x5a3010 : 0x3a2010;
-            g.fillGradientStyle(top, top, bot, bot, 1).fillRect(0, 0, w, h);
-            g.lineStyle(2, 0x000000, 1).strokeRect(0, 0, w, h);
-            g.lineStyle(1, disabled ? 0x6a6050 : hover ? 0xffe8a0 : UI.GOLD, 1).strokeRect(2, 2, w - 4, h - 4);
+            const r = Math.min(8, h * 0.28), [low, top, rim] = disabled ? [0x3a3238, 0x4c444a, 0x7a7070] : hover ? [0xa83a26, 0xd05a36, 0xffe890] : [0x7c2620, 0xa63c2a, UI.GOLD];
+            g.fillStyle(0x1c1018).fillRoundedRect(0, 0, w, h, r).fillStyle(low).fillRoundedRect(1.6, 1.6, w - 3.2, h - 3.2, r - 1);
+            g.fillStyle(top).fillRoundedRect(1.6, 1.6, w - 3.2, h * 0.52, { tl: r - 1, tr: r - 1, bl: 3, br: 3 });
+            g.lineStyle(1.3, rim, 1).strokeRoundedRect(3.2, 3.2, w - 6.4, h - 6.4, r - 2);
         };
         draw();
         c.add(g);
@@ -58,7 +74,7 @@ const UI = {
             im.setScale(s); c.add(im);
             if (label) { lbl = UI.text(scene, w / 2, h - 2, label, 12, UI.TXT, { origin: [0.5, 1] }); c.add(lbl); }
         } else {
-            lbl = UI.text(scene, w / 2, h / 2, label, opts.size || 16, disabled ? '#807060' : UI.GOLDS, { origin: 0.5, title: opts.title });
+            lbl = UI.text(scene, w / 2, h / 2, label, opts.size || 16, disabled ? '#a09490' : '#fff0c0', { origin: 0.5, title: opts.title });
             c.add(lbl);
         }
         const zone = scene.add.zone(0, 0, w, h).setOrigin(0).setInteractive({ useHandCursor: true });
@@ -66,7 +82,7 @@ const UI = {
         zone.on('pointerover', () => { hover = true; draw(); if (opts.tip && scene.status) scene.status(opts.tip); });
         zone.on('pointerout', () => { hover = false; draw(); if (opts.tip && scene.status) scene.status(''); });
         zone.on('pointerup', (p) => { if (disabled || p.rightButtonReleased()) return; Sfx.play('click'); onClick && onClick(); });
-        c.setDisabled = (d) => { disabled = d; draw(); if (lbl && !opts.icon) lbl.setColor(d ? '#807060' : UI.GOLDS); return c; };
+        c.setDisabled = (d) => { disabled = d; draw(); if (lbl && !opts.icon) lbl.setColor(d ? '#a09490' : '#fff0c0'); return c; };
         c.setLabel = (s) => { if (lbl) lbl.setText(s); return c; };
         c.zone = zone;
         c.setSize(w, h);
@@ -166,7 +182,7 @@ const UI = {
             };
             const z = scene.add.zone(bx - 6, by - 10, bw + 12, 32).setOrigin(0).setInteractive({ useHandCursor: true, draggable: true });
             const setFrom = (px) => { n = Math.round(clamp((px - m.x - bx) / bw, 0, 1) * max); draw(); };
-            z.on('pointerdown', p => setFrom(p.x)); z.on('drag', p => setFrom(p.x));
+            z.on('pointerdown', p => setFrom(UI.at(p).x)); z.on('drag', p => setFrom(UI.at(p).x));
             m.add(z);
             m.add(UI.button(scene, 18, by - 6, 34, 24, '-', () => { n = Math.max(0, n - 1); draw(); }));
             m.add(UI.button(scene, w - 52, by - 6, 34, 24, '+', () => { n = Math.min(max, n + 1); draw(); }));
@@ -232,7 +248,7 @@ class ArmyRow {
             z.on('pointerdown', (p) => {
                 if (!p.rightButtonDown()) return;
                 const s = this.army[i]; if (!s) return;
-                const pop = UI.popup(scene, p.x + 10, p.y - 100, UI.creatureInfo(scene, s.cid, s.n), { icon: Art.creature(scene, s.cid) });
+                const pop = UI.popup(scene, UI.at(p).x + 10, UI.at(p).y - 100, UI.creatureInfo(scene, s.cid, s.n), { icon: Art.creature(scene, s.cid) });
                 scene.input.once('pointerup', () => pop.destroy());
             });
             z.on('pointerover', () => { const s = this.army[i]; if (scene.status) scene.status(s ? `${s.n} ${CREATURES[s.cid].name} (right-click for info)` : 'Empty slot'); });

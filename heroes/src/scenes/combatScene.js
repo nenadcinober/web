@@ -23,6 +23,9 @@ class CombatScene extends Phaser.Scene {
     create() {
         this.input.mouse.disableContextMenu();
         this._modalDepth = 0; this._modals = 0;
+        UI.sharp(this);
+        this.events.once('shutdown', () => Troops.drop(this));
+        Troops.ready(this);
         this.b = new Battle(this.cfg);
         this.sprites = {};
         this.auto = false;
@@ -32,86 +35,49 @@ class CombatScene extends Phaser.Scene {
         this.hl = this.add.graphics().setDepth(5);
         this.hov = this.add.graphics().setDepth(6);
         for (const u of this.b.units) this.makeUnitSprite(u);
+        this.easel = Troops.painting(this, [...new Set(this.b.units.filter(u => !u.struct).map(u => u.cid))]);
         this.setupInput();
         this.logLines = [];
         this.log(this.cfg.title ? `${this.cfg.title} begins!` : 'Battle begins!');
         this.cameras.main.fadeIn(300);
         this.time.delayedCall(350, () => this.loop());
     }
+    update(now) {
+        for (const id in this.sprites) { const a = this.sprites[id].actor; if (a) a.update(now); }
+        const t = performance.now();
+        while (this.easel && performance.now() - t < 5) if (this.easel.next().done) this.easel = null;
+    }
+    pace() { return this.auto ? 0.6 : 1; }
 
     // ---------------- drawing ----------------
     drawField() {
-        const key = 'bf_' + (this.cfg.terrain || 1) + (this.b.siege ? '_s' : '');
-        if (!this.textures.exists(key)) {
-            const [c, x] = Art.canvas(VW, 600);
-            const t = this.cfg.terrain || T.GRASS;
-            const pat = x.createPattern(Art.terrainPattern(t === T.WATER ? T.SAND : t), 'repeat');
-            x.save(); x.scale(1.5, 1.5); x.fillStyle = pat; x.fillRect(0, 0, VW, 600); x.restore();
-            const sky = x.createLinearGradient(0, 0, 0, 90);
-            sky.addColorStop(0, '#203050'); sky.addColorStop(1, 'rgba(32,48,80,0)');
-            x.fillStyle = sky; x.fillRect(0, 0, VW, 90);
-            const vg = x.createRadialGradient(VW / 2, 330, 200, VW / 2, 330, 640);
-            vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.55)');
-            x.fillStyle = vg; x.fillRect(0, 0, VW, 600);
-            const r = Art.rnd(t * 99);
-            for (let i = 0; i < 14; i++) {
-                const px = r() * VW, py = r() < 0.5 ? 30 + r() * 40 : 560 + r() * 30;
-                x.globalAlpha = 0.9;
-                const src = this.textures.get(`decor_${Math.max(1, t)}_${i % 6}`).getSourceImage();
-                x.drawImage(src, px - 24, py - 50);
-                x.globalAlpha = 1;
-            }
-            Art.add(this, key, c);
-        }
-        this.add.image(0, 0, key).setOrigin(0);
+        const land = this.cfg.terrain, k = 1 / Brush.K, look = this.look = Field.colours(land);
+        this.add.image(0, 0, Field.ready(this, land, !!this.b.walls)).setOrigin(0).setScale(k);
         const g = this.add.graphics().setDepth(1);
-        g.lineStyle(1, 0x000000, 0.25);
+        g.lineStyle(1, look.grid, 0.28);
         for (let r = 0; r < Hex.ROWS; r++) for (let c = 0; c < Hex.COLS; c++) {
             const [cx, cy] = hexCenter(r, c);
             g.strokePoints(hexPoints(cx, cy, 0.98), true);
         }
-        // obstacles
-        const tt = Math.max(1, this.cfg.terrain || 1);
-        for (const k of this.b.obstacles) {
-            const [r, c] = Hex.rc(k), [cx, cy] = hexCenter(r, c);
-            this.add.image(cx, cy + 16, `decor_${tt}_${(r * 3 + c) % 6}`).setOrigin(0.5, 1).setDepth(10 + r * 10).setScale(1.25);
+        for (const o of this.b.obstacles) {
+            const [r, c] = Hex.rc(o), [cx, cy] = hexCenter(r, c);
+            this.add.image(cx, cy + 14, Field.obstacle(this, land, r, c)).setOrigin(0.5, Field.FOOT).setScale(k).setDepth(10 + r * 10);
         }
-        // siege walls
         this.wallSprites = {};
-        if (this.b.walls) {
-            const wallTex = 'siegewall';
-            if (!this.textures.exists(wallTex)) {
-                const [c, x] = Art.canvas(56, 80);
-                Art.rect(x, 4, 20, 48, 60, '#a8a090', 2);
-                for (let i = 0; i < 3; i++) Art.rect(x, 4 + i * 17, 10, 12, 12, '#a8a090', 1.5);
-                for (let i = 0; i < 4; i++) Art.line(x, [[6, 34 + i * 12], [50, 34 + i * 12]], 1, '#7a7468');
-                Art.light(x, 56, 80, 0.3);
-                Art.add(this, wallTex, c);
-                const [c2, x2] = Art.canvas(56, 80);
-                Art.rect(x2, 4, 20, 48, 60, '#8a7a60', 2);
-                x2.beginPath(); x2.moveTo(10, 80); x2.lineTo(10, 46); x2.arc(28, 46, 18, Math.PI, 0); x2.lineTo(46, 80); x2.fillStyle = '#5a3a1a'; x2.fill(); x2.lineWidth = 2; x2.strokeStyle = '#1a120c'; x2.stroke();
-                for (let i = 0; i < 4; i++) Art.line(x2, [[16 + i * 8, 40], [16 + i * 8, 80]], 1.5, '#3a2a10');
-                Art.add(this, 'siegegate', c2);
-                const [c3, x3] = Art.canvas(56, 40);
-                for (let i = 0; i < 7; i++) Art.oval(x3, 8 + (i * 13) % 42, 26 + (i % 3) * 4, 8, 6, '#8a8478', 1.5);
-                Art.add(this, 'rubble', c3);
-            }
-            for (const sec of [...this.b.walls.sections, this.b.walls.gate]) {
-                for (const k of sec.keys) {
-                    const [r, c] = Hex.rc(k), [cx, cy] = hexCenter(r, c);
-                    const im = this.add.image(cx, cy + 22, sec === this.b.walls.gate ? 'siegegate' : 'siegewall').setOrigin(0.5, 1).setDepth(10 + r * 10);
-                    this.wallSprites[k] = im;
-                }
-            }
-            // towers drawn at the right edge
-            this.towerSprites = [];
-            const tpos = [[985, 330], [990, 160], [990, 510]];
-            this.b.units.filter(u => u.struct).forEach((u, i) => {
-                const [x, y] = tpos[i];
-                const im = this.add.image(x, y + 50, Art.creature(this, 'tower')).setOrigin(0.5, 1).setDepth(10 + y / 4).setScale(0.8);
-                this.sprites[u.id] = { im, struct: true, x, y: y - 20 };
-            });
+        if (!this.b.walls) return;
+        const put = (name, x, y, depth) => this.add.image(x, y, Field.work(this, name)).setOrigin(0.5, Field.footOf(name)).setScale(k).setDepth(depth);
+        for (const sec of [...this.b.walls.sections, this.b.walls.gate]) for (const o of sec.keys) {
+            const [r, c] = Hex.rc(o), [cx, cy] = hexCenter(r, c);
+            this.wallSprites[o] = put(sec === this.b.walls.gate ? 'gate' : 'wall', cx, cy + 20, 10 + r * 10);
         }
+        // the towers stand behind the wall, at the edge of the field; the catapult across from them
+        const spots = [[985, 350], [990, 190], [990, 530]];
+        this.b.units.filter(u => u.struct).forEach((u, i) => {
+            const [x, y] = spots[i];
+            this.sprites[u.id] = { im: put('tower', x, y, 10 + y / 4), struct: true, x, y: y - 112 };
+        });
+        put('catapult', 52, 356, 80);
+        this.arm = put('arm', 58, 318, 81).setOrigin(0.9, 16 / 28).setAngle(-28);
     }
     drawUI() {
         UI.panel(this, 0, 600, VW, VH - 600).setDepth(2000);
@@ -123,11 +89,12 @@ class CombatScene extends Phaser.Scene {
                 const im = this.add.image(x, 8, Art.portrait(this, s.hero)).setOrigin(i === 0 ? 0 : 1, 0).setDepth(2001).setInteractive({ useHandCursor: true });
                 im.on('pointerdown', (p) => {
                     const h = s.hero; const lines = [h.name, `Level ${h.lvl} ${CLASSES[h.cls].name}`, `Attack ${Core.stat(h, 'att')}  Defense ${Core.stat(h, 'def')}`, `Power ${Core.stat(h, 'pow')}  Knowledge ${Core.stat(h, 'know')}`, `Spell points: ${Math.round(this.b.sides[i].mana)}`, `Morale ${Core.morale(h, s.army)}  Luck ${Core.luck(h)}`];
-                    const pop = UI.popup(this, p.x - (i ? 260 : 0), p.y + 10, lines); pop.setDepth(9000); this.input.once('pointerup', () => pop.destroy());
+                    const pop = UI.popup(this, UI.at(p).x - (i ? 260 : 0), UI.at(p).y + 10, lines); pop.setDepth(9000); this.input.once('pointerup', () => pop.destroy());
                 });
             }
             const name = s.hero ? s.hero.name : s.owner >= 0 ? 'Garrison' : 'Neutral';
-            const col = s.owner >= 0 ? PLAYER_COLORS[G.players[s.owner].color].css : '#c0c0c0';
+            const css = s.owner >= 0 ? PLAYER_COLORS[G.players[s.owner].color].css : '#c0c0c0';
+            const col = Brush.shade(css, 1.6); // the sky behind it is bright
             const t = UI.text(this, x + (i === 0 ? 66 : -66), 10, name, 16, col, { origin: [i, 0] }).setDepth(2001);
             const mt = UI.text(this, x + (i === 0 ? 66 : -66), 32, '', 13, '#a0c0ff', { origin: [i, 0] }).setDepth(2001);
             this.heroInfo.push(mt);
@@ -154,13 +121,11 @@ class CombatScene extends Phaser.Scene {
     makeUnitSprite(u) {
         if (u.struct) return;
         const [x, y] = this.unitPos(u);
-        const im = this.add.image(x, y, Art.creature(this, u.cid)).setOrigin(0.5, 134 / 140).setScale(this.b.def(u).large ? 0.66 : 0.6);
-        if (u.side === 1) im.setFlipX(true);
+        const actor = new Troops.Actor(this, u.cid, x, y, u.side);
         const col = u.side === 0 ? 0x2a4ab0 : 0x8a2a2a;
-        const bx = x + (u.side === 0 ? 22 : -22), by = y - 6;
-        const box = this.add.rectangle(bx, by, 34, 15, col).setStrokeStyle(1, 0xf0e0a0);
-        const txt = UI.text(this, bx, by, String(u.n), 12, '#ffffff', { origin: 0.5, stroke: 2 });
-        this.sprites[u.id] = { im, box, txt };
+        const box = this.add.rectangle(x, y, 34, 15, col).setStrokeStyle(1, 0xf0e0a0);
+        const txt = UI.text(this, x, y, String(u.n), 12, '#ffffff', { origin: 0.5, stroke: 2 });
+        this.sprites[u.id] = { im: actor.im, box, txt, actor };
         this.placeUnit(u);
     }
     unitPos(u) {
@@ -172,14 +137,15 @@ class CombatScene extends Phaser.Scene {
     placeUnit(u) {
         const s = this.sprites[u.id]; if (!s || s.struct) return;
         const [x, y] = this.unitPos(u);
+        s.at = [x, y]; // where it stands, whatever its picture is doing
         s.im.setPosition(x, y).setDepth(10 + u.r * 10 + 5);
         this.placeBox(u, x, y);
     }
     placeBox(u, x, y) {
         const s = this.sprites[u.id];
-        const bx = x + (u.side === 0 ? 20 : -20) + (this.b.def(u).large ? (u.side === 0 ? 0 : 0) : 0), by = y - 4;
-        s.box.setPosition(bx, by).setDepth(10 + u.r * 10 + 6).setVisible(u.n > 0);
-        s.txt.setPosition(bx, by).setDepth(10 + u.r * 10 + 7).setText(fmt(u.n)).setVisible(u.n > 0);
+        const bx = x + (u.side === 0 ? 9 : -9), by = y + 1;
+        s.box.setPosition(bx, by).setDepth(1000 + u.r * 10).setVisible(u.n > 0);
+        s.txt.setPosition(bx, by).setDepth(1001 + u.r * 10).setText(fmt(u.n)).setVisible(u.n > 0);
         const good = Object.keys(u.eff).some(e => EFFECTS[e].good), bad = Object.keys(u.eff).some(e => !EFFECTS[e].good);
         s.box.setStrokeStyle(good && bad ? 2 : 1, good && bad ? 0xffff60 : good ? 0x60ff60 : bad ? 0xff6060 : 0xf0e0a0);
     }
@@ -262,12 +228,12 @@ class CombatScene extends Phaser.Scene {
 
     // ---------------- input ----------------
     setupInput() {
-        this.input.on('pointermove', p => this.hover(p));
+        this.input.on('pointermove', p => this.hover(UI.at(p)));
         this.input.on('pointerdown', (p, over) => {
             if (over.length || UI.anyModal(this)) return;
-            const h = pixelToHex(p.x, p.y);
-            if (p.rightButtonDown()) { this.rightInfo(p, h); return; }
-            this.click(p, h);
+            const q = UI.at(p), h = pixelToHex(q.x, q.y);
+            if (p.rightButtonDown()) { this.rightInfo(q, h); return; }
+            this.click(q, h);
         });
         this.input.keyboard.on('keydown', e => {
             if (UI.anyModal(this)) return;
@@ -284,7 +250,7 @@ class CombatScene extends Phaser.Scene {
         this.hl.clear();
         const u = this.b.active; if (!u || !this.reach) return;
         if (!this.targeting) {
-            this.hl.fillStyle(0x000000, 0.22);
+            this.hl.fillStyle(this.look.reach, this.look.glare ? 0.5 : 0.3);
             for (const [k] of this.reach) {
                 const [r, c] = Hex.rc(k);
                 for (const [cr, cc] of this.b.cellsAt(u, r, c)) { const [x, y] = hexCenter(cr, cc); this.hl.fillPoints(hexPoints(x, y, 0.92), true); }
@@ -361,7 +327,7 @@ class CombatScene extends Phaser.Scene {
         const eff = Object.entries(o.eff).map(([e, n]) => `${EFFECTS[e].name} (${n})`);
         const lines = o.machine ? [d.name, `Health: ${o.hp}/${b.maxHp(o)}`] : UI.creatureInfo(this, o.cid, o.n, { att: b.att(o, true), def: b.dfn(o), spd: b.spd(o), hp: o.hp, shots: o.shots, eff });
         if (!o.machine) lines.push(`Morale ${b.morale(o)}  Luck ${b.luck(o)}`);
-        const pop = UI.popup(this, px + 10, py - 140, lines, { icon: Art.creature(this, o.cid) });
+        const pop = UI.popup(this, px + 10, py - 140, lines, { icon: Troops.icon(this, o.cid, 30, 38) });
         pop.setDepth(9000);
         this.input.once('pointerup', () => pop.destroy());
     }
@@ -455,7 +421,7 @@ class CombatScene extends Phaser.Scene {
             const x = 260 + i * 34, y = 610;
             const col = u.side === 0 ? 0x2a4ab0 : 0x8a2a2a;
             this.queueC.add(this.add.rectangle(x, y, 32, 40, col, 0.9).setOrigin(0).setStrokeStyle(i === 0 ? 2 : 1, i === 0 ? 0xffe060 : 0x000000));
-            this.queueC.add(this.add.image(x + 16, y + 38, Art.creature(this, u.cid)).setOrigin(0.5, 1).setScale(0.2).setFlipX(u.side === 1));
+            this.queueC.add(this.add.image(x + 16, y + 20, Troops.icon(this, u.cid, 30, 38)).setScale(1 / Brush.K).setFlipX(u.side === 1));
             this.queueC.add(UI.text(this, x + 30, y + 40, String(u.n), 10, '#ffffff', { origin: [1, 1], stroke: 2 }));
             if (i === now.length - 1 && now.length < q.length) this.queueC.add(this.add.rectangle(x + 33, y - 2, 2, 44, 0xffffff));
         });
@@ -486,84 +452,96 @@ class CombatScene extends Phaser.Scene {
                 case 'dmg': {
                     if (!s || s.struct) break;
                     Sfx.play('hit');
-                    s.im.setTintFill(0xff3030);
-                    this.time.delayedCall(120, () => s.im.clearTint());
-                    this.floatText(s.im.x, s.im.y - 70, `-${e.dmg}${e.killed ? ` (${e.killed})` : ''}`, '#ff8070');
-                    this.placeBox(u, s.im.x, s.im.y);
+                    this.struck(s.actor);
+                    this.floatText(s.im.x, s.im.y - this.head(s), `-${e.dmg}${e.killed ? ` (${e.killed})` : ''}`, '#ff8070');
+                    this.placeBox(u, ...s.at);
                     await this.delay(120);
                     break;
                 }
-                case 'heal': if (s && !s.struct) { this.floatText(s.im.x, s.im.y - 70, `+${e.amt}`, '#80ff80'); this.placeBox(u, s.im.x, s.im.y); } break;
+                case 'heal': if (s && !s.struct) { this.floatText(s.im.x, s.im.y - this.head(s), `+${e.amt}`, '#80ff80'); this.placeBox(u, ...s.at); } break;
                 case 'death':
                     if (s && !s.struct) {
                         Sfx.play('death');
-                        this.tweens.add({ targets: s.im, alpha: 0.35, angle: u.side === 0 ? -80 : 80, y: s.im.y - 10, duration: 400 });
-                        s.im.setTint(0x777777).setDepth(9);
+                        s.actor.play([['fall', 130]], 'dead').then(() => s.im.setTint(0xc4b8c4).setDepth(9));
                         s.box.setVisible(false); s.txt.setVisible(false);
                         await this.delay(250);
                     }
                     break;
-                case 'morale': if (s) { this.floatText(s.im.x, s.im.y - 90, e.good ? 'Morale!' : 'Fear!', e.good ? '#ffe060' : '#c080ff'); await this.delay(400); } break;
-                case 'resist': if (s) this.floatText(s.im.x, s.im.y - 90, 'Resisted', '#ffffff'); break;
+                case 'morale': if (s && s.actor) { this.floatText(s.im.x, s.im.y - this.head(s) - 20, e.good ? 'Morale!' : 'Fear!', e.good ? '#ffe060' : '#c080ff'); await this.delay(400); } break;
+                case 'resist': if (s && s.actor) this.floatText(s.im.x, s.im.y - this.head(s) - 20, 'Resisted', '#ffffff'); break;
                 case 'spell': await this.animSpell(e); this.refreshInfo(); break;
                 case 'catapult': await this.animCatapult(e); break;
                 case 'over': break;
             }
         }
-        for (const u of this.b.units) if (u.n > 0 && this.sprites[u.id] && !this.sprites[u.id].struct) { const s = this.sprites[u.id]; this.placeBox(u, s.im.x, s.im.y); }
+        for (const u of this.b.units) if (u.n > 0 && this.sprites[u.id] && !this.sprites[u.id].struct) { const s = this.sprites[u.id]; this.placeBox(u, ...s.at); }
         this.refreshInfo();
     }
-    animMove(u, e) {
-        return new Promise(res => {
-            const s = this.sprites[u.id];
-            const pts = e.path.map(k => { const [r, c] = Hex.rc(k); return this.unitPosAt(u, r, c); });
-            s.box.setVisible(false); s.txt.setVisible(false);
-            s.im.setDepth(1500);
-            if (e.fly) {
-                const [x, y] = pts[pts.length - 1];
-                const dist = Math.hypot(x - s.im.x, y - s.im.y);
-                this.tweens.add({ targets: s.im, x, y, duration: 200 + dist * 1.2, ease: 'Sine.easeInOut', onComplete: () => { this.placeUnit(u); res(); } });
-                this.tweens.add({ targets: s.im, scaleY: s.im.scaleY * 1.05, yoyo: true, duration: 150 });
-                return;
-            }
-            const steps = pts.slice(1).map(([x, y]) => ({ x, y, duration: 110 }));
-            if (!steps.length) { this.placeUnit(u); return res(); }
-            this.tweens.chain({ targets: s.im, tweens: steps, onComplete: () => { this.placeUnit(u); res(); } });
-            Sfx.play('step');
-        });
+    head(s) { return s.actor.tall + 8; }
+    // the one hit flinches, and a flash of light shows where
+    struck(a) {
+        a.im.setTintFill(0xfff4d8); this.time.delayedCall(70, () => a.im.clearTint());
+        a.play([['hurt', 230]]);
+        const y = a.im.y - a.tall * 0.55, im = this.add.image(a.im.x, y, 'blow').setDepth(2900).setScale(0.3 / Brush.K).setAngle(a.im.x % 40);
+        this.tweens.add({ targets: im, scale: 1 / Brush.K, alpha: { from: 1, to: 0 }, duration: 240, onComplete: () => im.destroy() });
+    }
+    async animMove(u, e) {
+        const s = this.sprites[u.id], a = s.actor, pts = e.path.map(k => { const [r, c] = Hex.rc(k); return this.unitPosAt(u, r, c); });
+        const step = cfg => new Promise(res => this.tweens.add({ targets: s.im, ...cfg, onComplete: res }));
+        s.box.setVisible(false); s.txt.setVisible(false); s.im.setDepth(1500);
+        this.settle(s);
+        if (e.fly) {
+            const [x, y] = pts[pts.length - 1], ms = (260 + Math.hypot(x - s.im.x, y - s.im.y) * 1.5) * this.pace();
+            a.face(x - s.im.x); a.go('fly');
+            this.tweens.add({ targets: a, lift: 34, duration: ms / 2, yoyo: true, ease: 'Sine.easeOut' });
+            await step({ x, y, duration: ms, ease: 'Sine.easeInOut' });
+            a.lift = 0;
+        } else {
+            a.go('walk');
+            for (const [i, [x, y]] of pts.slice(1).entries()) { if (i % 3 === 0) Sfx.play('step'); a.face(x - s.im.x); await step({ x, y, duration: 165 * this.pace() }); }
+        }
+        a.rest(); this.placeUnit(u);
+    }
+    // resolves when the blow lands; the arm comes back while the other one flinches
+    async animLunge(u, t) {
+        const s = this.sprites[u.id], ts = t && this.sprites[t.id]; if (!s || !s.actor || !ts) return;
+        const a = s.actor, im = s.im, [ox, oy] = s.at;
+        const dx = ts.im.x - ox, dy = ts.im.y - oy, d = Math.hypot(dx, dy) || 1;
+        const shove = (k, ms) => this.tweens.add({ targets: im, x: ox + dx / d * k, y: oy + dy / d * k * 0.6, duration: ms * this.pace() });
+        this.settle(s); im.setPosition(ox, oy); a.face(dx);
+        shove(-5, 180);
+        await a.play([['wind0', 70], ['wind', 130]], null);
+        shove(17, 70);
+        await a.play([['sweep', 60]], null);
+        a.play([['hit', 170], ['back', 90]]);
+        s.back = this.time.delayedCall(170 * this.pace(), () => shove(0, 100));
+    }
+    // drops what is left of the step back from an earlier blow
+    settle(s) { if (s.back) { s.back.remove(); s.back = null; this.tweens.killTweensOf(s.im); } }
+    async animShot(u, t) {
+        const s = this.sprites[u.id], ts = this.sprites[t.id]; if (!s || !ts || !ts.actor) return;
+        const a = s.actor, L = a && a.L, kind = L ? L.shoots : 'arrow', S = Troops.SHOTS[kind];
+        let x0 = s.x, y0 = s.y; // from the top of a tower, or from the hand
+        if (a) { a.face(ts.im.x - s.im.x); await a.play([['aim0', 80], ['aim', 220]], null); x0 = s.im.x + (s.im.flipX ? -1 : 1) * 26 * L.s; y0 = s.im.y - 40 * L.s; }
+        Sfx.play(S.sfx || 'shoot');
+        if (a) a.play([['loose', 200], ['unloose', 110]]);
+        const x1 = ts.im.x, y1 = ts.im.y - ts.actor.tall * 0.55, dist = Math.hypot(x1 - x0, y1 - y0), arch = dist * (S.arch || 0), way = x1 < x0 ? -1 : 1;
+        const im = this.add.image(x0, y0, Troops.shot(this, kind)).setScale(1 / Brush.K).setDepth(3000), o = { t: 0 };
+        const put = () => {
+            im.setPosition(x0 + (x1 - x0) * o.t, y0 + (y1 - y0) * o.t - Math.sin(o.t * Math.PI) * arch);
+            im.setRotation(S.spin ? o.t * S.spin * way : Math.atan2(y1 - y0 - Math.cos(o.t * Math.PI) * Math.PI * arch, x1 - x0));
+        };
+        put();
+        await new Promise(res => this.tweens.add({ targets: o, t: 1, duration: (130 + dist * 0.62) * this.pace(), onUpdate: put, onComplete: res }));
+        im.destroy();
+        if (S.burst) { const g = this.add.image(x1, y1, 'spark').setTint(S.burst).setDepth(3000).setBlendMode(Phaser.BlendModes.ADD); this.tweens.add({ targets: g, scale: 4, alpha: 0, duration: 320, onComplete: () => g.destroy() }); }
     }
     unitPosAt(u, r, c) { const cells = this.b.cellsAt(u, r, c); let x = 0, y = 0; for (const [cr, cc] of cells) { const [cx, cy] = hexCenter(cr, cc); x += cx; y += cy; } return [x / cells.length, y / cells.length + 18]; }
-    animLunge(u, t) {
-        return new Promise(res => {
-            const s = this.sprites[u.id], ts = t && this.sprites[t.id];
-            if (!s || s.struct || !ts) return res();
-            const dx = (ts.im ? ts.im.x : ts.x) - s.im.x, dy = (ts.im ? ts.im.y : ts.y) - s.im.y, d = Math.hypot(dx, dy) || 1;
-            if (dx !== 0 && !s.struct) s.im.setFlipX(dx < 0);
-            const ox = s.im.x, oy = s.im.y;
-            this.tweens.add({ targets: s.im, x: ox + dx / d * 16, y: oy + dy / d * 8, duration: 110, yoyo: true, onComplete: () => { s.im.setPosition(ox, oy); s.im.setFlipX(u.side === 1); res(); } });
-        });
-    }
-    animShot(u, t) {
-        return new Promise(res => {
-            const s = this.sprites[u.id], ts = this.sprites[t.id];
-            if (!s || !ts) return res();
-            Sfx.play('shoot');
-            const sx = s.struct ? s.x : s.im.x, sy = s.struct ? s.y : s.im.y - 50;
-            const tx = ts.im.x, ty = ts.im.y - 40;
-            const art = this.b.def(u).art || {};
-            const fire = ['fireball', 'staff', 'bolt'].includes(art.wpn) || u.cid === 'lich' || u.cid === 'powerlich';
-            const p = this.add.image(sx, sy, fire ? 'spark' : 'px').setDepth(3000);
-            if (fire) p.setTint(art.glow ? Phaser.Display.Color.HexStringToColor(art.glow).color : 0xff8020).setScale(0.9);
-            else { p.setDisplaySize(26, 3).setTint(art.wpn === 'rock' ? 0x8a8478 : 0xf0e0b0).setRotation(Math.atan2(ty - sy, tx - sx)); if (art.wpn === 'rock') p.setDisplaySize(14, 14); }
-            const dist = Math.hypot(tx - sx, ty - sy);
-            this.tweens.add({ targets: p, x: tx, y: ty, duration: 120 + dist * 0.5, onComplete: () => { p.destroy(); res(); } });
-        });
-    }
     animSpell(e) {
         return new Promise(res => {
             Sfx.play(['fireball', 'meteor', 'armageddon'].includes(e.sid) ? 'fire' : 'spell');
             const col = { fireball: 0xff6010, meteor: 0xff8030, armageddon: 0xff4010, lightning: 0xffff80, chain: 0xffff80, icebolt: 0x80d0ff, frostring: 0x80d0ff, implosion: 0xc060ff, magicarrow: 0xffe060 }[e.sid] || 0x80c0ff;
-            const targets = e.tgts.map(id => this.sprites[id]).filter(s => s && s.im);
+            const targets = e.tgts.map(id => this.sprites[id]).filter(s => s && s.actor);
             const spots = targets.map(s => [s.im.x, s.im.y - 40]);
             if (e.hex !== null && e.hex !== undefined) { const [r, c] = Hex.rc(e.hex); const [x, y] = hexCenter(r, c); spots.push([x, y]); }
             if (!spots.length) return this.time.delayedCall(200, res);
@@ -576,24 +554,27 @@ class CombatScene extends Phaser.Scene {
                     this.tweens.add({ targets: sp, x: x + Math.cos(a) * 50, y: y + Math.sin(a) * 40, alpha: 0, duration: 500, onComplete: () => sp.destroy() });
                 }
             });
-            if (e.sid === 'armageddon') this.cameras.main.shake(400, 0.01);
+            if (e.sid === 'armageddon') this.cameras.main.shake(400, 0.01 / Brush.K);
             this.time.delayedCall(450, res);
         });
     }
-    animCatapult(e) {
-        return new Promise(res => {
-            const [r, c] = Hex.rc(e.keys[0]);
-            const [tx, ty] = hexCenter(r, c);
-            const rock = this.add.image(40, 300, 'px').setDisplaySize(12, 12).setTint(0x8a8478).setDepth(3000);
-            this.tweens.add({ targets: rock, x: tx, duration: 500 });
-            this.tweens.add({ targets: rock, y: { from: 300, to: 60 }, duration: 250, yoyo: true, ease: 'Sine.easeOut', onComplete: () => {
-                rock.destroy();
-                if (e.hit) { Sfx.play('hit'); this.cameras.main.shake(150, 0.004); }
-                if (e.destroyed) for (const k of e.keys) { const im = this.wallSprites[k]; if (im) im.setTexture('rubble').setOrigin(0.5, 1); }
-                this.floatText(tx, ty - 40, e.hit ? (e.destroyed ? 'Destroyed!' : 'Hit!') : 'Miss', '#ffffff');
-                res();
-            } });
-        });
+    async animCatapult(e) {
+        const [tx, y] = hexCenter(...Hex.rc(e.keys[e.keys.length >> 1])), ty = y - 16, k = 1 / Brush.K, go = cfg => new Promise(res => this.tweens.add({ ...cfg, onComplete: res }));
+        await go({ targets: this.arm, angle: 84, duration: 130 * this.pace(), ease: 'Quad.easeIn' });
+        this.tweens.add({ targets: this.arm, angle: -28, delay: 180, duration: 600, ease: 'Sine.easeInOut' });
+        Sfx.play('shoot');
+        const x0 = 56, y0 = 276, rock = this.add.image(x0, y0, Field.work(this, 'stone')).setScale(k).setDepth(3000), o = { t: 0 }, end = e.hit ? 1 : 1.12;
+        await go({ targets: o, t: end, duration: 620 * this.pace(), onUpdate: () => rock.setPosition(x0 + (tx - x0) * o.t, y0 + (ty - y0) * o.t - Math.sin(Math.min(1, o.t) * Math.PI) * 170).setRotation(o.t * 7) });
+        rock.destroy();
+        if (e.hit) {
+            Sfx.play('hit'); this.cameras.main.shake(150, 0.004 * k);
+            const im = this.add.image(tx, ty, 'blow').setDepth(2900).setScale(0.5 * k); this.tweens.add({ targets: im, scale: 1.7 * k, alpha: 0, duration: 300, onComplete: () => im.destroy() });
+        }
+        for (const o of e.hit ? e.keys : []) {
+            const im = this.wallSprites[o], name = e.destroyed ? 'rubble' : e.gate ? 'gate' : 'cracked';
+            if (im) im.setTexture(Field.work(this, name)).setOrigin(0.5, Field.footOf(name));
+        }
+        this.floatText(tx, ty - 40, e.hit ? (e.destroyed ? 'Destroyed!' : 'Hit!') : 'Miss', '#ffffff');
     }
 
     // ---------------- result ----------------
@@ -612,7 +593,7 @@ class CombatScene extends Phaser.Scene {
             if (!l.length) m.add(UI.text(this, x, 80, 'None', 14, UI.DIM));
             l.slice(0, 8).forEach((o, j) => {
                 const xx = x + (j % 4) * 66, yy = 80 + Math.floor(j / 4) * 84;
-                m.add(this.add.image(xx + 30, yy + 64, Art.creature(this, o.cid)).setOrigin(0.5, 1).setScale(0.38));
+                const im = this.add.image(xx + 30, yy + 30, Troops.frame(this, o.cid, 'idle0')); m.add(im.setScale(Math.min(72 / im.height, 100 / im.width))); // the sides of a picture are mostly empty
                 m.add(UI.text(this, xx + 30, yy + 66, String(o.n), 13, UI.TXT, { origin: [0.5, 0] }));
             });
         });

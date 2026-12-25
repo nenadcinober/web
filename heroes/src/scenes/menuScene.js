@@ -2,12 +2,25 @@
 class BootScene extends Phaser.Scene {
     constructor() { super('Boot'); }
     create() {
-        const t = UI.text ? this.add.text(VW / 2, VH / 2, 'Painting the realm...', { fontFamily: TFONT, fontSize: '28px', color: '#f0d890' }).setOrigin(0.5) : null;
+        UI.sharp(this);
+        UI.text(this, VW / 2, VH / 2, 'Painting the realm...', 28, UI.GOLDS, { origin: 0.5, title: true });
         this.time.delayedCall(30, () => {
             Art.init(this);
             UI.init(this);
-            this.scene.start('Menu');
+            if (!this.sampleBattle()) this.scene.start('Menu');
         });
+    }
+    // ?battle shows a battle at once, Castle against Inferno; ?battle=inferno,castle turns the sides
+    // round, &up brings the upgraded creatures, &land=<number> another kind of land and
+    // &siege=<1 to 3> the walls of a town.
+    sampleBattle() {
+        const q = new URLSearchParams(location.search);
+        if (!q.has('battle')) return false;
+        const facs = q.get('battle').split(','), who = i => FACTIONS[facs[i]] ? facs[i] : ['castle', 'inferno'][i];
+        MapGen.generate({ size: 0, players: [0, 1].map(i => ({ faction: who(i), human: i === 0, color: i })), diff: 1, seed: 1931 });
+        const sides = [0, 1].map(i => ({ hero: Core.heroesOf(G.players[i])[0], owner: i, human: i === 0, army: FACTION_UNITS[who(i)].map((u, t) => ({ cid: u[q.has('up') ? 1 : 0], n: [40, 24, 16, 10, 7, 4, 2][t] })) }));
+        this.scene.start('Combat', { cfg: { sides, terrain: +q.get('land') || T.GRASS, siege: +q.get('siege') || 0, title: 'Battle' }, onEnd: () => window.game.scene.getScene('Combat').scene.start('Menu') });
+        return true;
     }
 }
 
@@ -15,6 +28,7 @@ class MenuScene extends Phaser.Scene {
     constructor() { super('Menu'); }
     create() {
         this.input.mouse.disableContextMenu();
+        UI.sharp(this);
         this._modalDepth = 0; this._modals = 0;
         this.opts = Object.assign({ size: 1, opponents: 2, diff: 1, faction: 'random' }, this.loadPrefs());
         this.drawBackground();
@@ -24,39 +38,7 @@ class MenuScene extends Phaser.Scene {
     loadPrefs() { try { return JSON.parse(localStorage.getItem('heroes_prefs')) || {}; } catch (e) { return {}; } }
     savePrefs() { try { localStorage.setItem('heroes_prefs', JSON.stringify(this.opts)); } catch (e) { } }
     drawBackground() {
-        if (!this.textures.exists('menubg')) {
-            const [c, x] = Art.canvas(VW, VH);
-            const g = x.createLinearGradient(0, 0, 0, VH);
-            g.addColorStop(0, '#1a1030'); g.addColorStop(0.45, '#7a3a50'); g.addColorStop(0.62, '#e0904a'); g.addColorStop(1, '#2a1a10');
-            x.fillStyle = g; x.fillRect(0, 0, VW, VH);
-            const r = Art.rnd(7);
-            for (let i = 0; i < 120; i++) { x.fillStyle = `rgba(255,255,255,${r() * 0.8})`; x.fillRect(r() * VW, r() * 300, 1.5, 1.5); }
-            Art.glow(x, 760, 430, 160, '#ffd080', 0.6);
-            Art.oval(x, 760, 430, 46, 46, '#ffe0a0', 0);
-            // mountains
-            const ridge = (y0, amp, col, seed) => {
-                const rr = Art.rnd(seed); x.beginPath(); x.moveTo(0, VH);
-                for (let px = 0; px <= VW; px += 16) x.lineTo(px, y0 - Math.abs(Math.sin(px * 0.006 + seed)) * amp - rr() * 18);
-                x.lineTo(VW, VH); x.closePath(); x.fillStyle = col; x.fill();
-            };
-            ridge(470, 120, '#4a2a40', 3); ridge(530, 90, '#2a1a28', 9);
-            // castle silhouette
-            x.fillStyle = '#140c14';
-            const tower = (tx, w, h) => { x.fillRect(tx - w / 2, 560 - h, w, h); x.beginPath(); x.moveTo(tx - w / 2 - 6, 560 - h); x.lineTo(tx, 560 - h - w * 1.3); x.lineTo(tx + w / 2 + 6, 560 - h); x.fill(); };
-            x.fillRect(120, 470, 340, 120);
-            tower(140, 40, 150); tower(230, 50, 210); tower(320, 36, 170); tower(420, 44, 140); tower(290, 70, 260);
-            for (let i = 0; i < 20; i++) x.fillRect(120 + i * 17, 460, 10, 12);
-            x.fillStyle = '#f0c060';
-            for (const [a, b] of [[290, 380], [230, 420], [140, 470], [320, 450], [420, 480]]) x.fillRect(a - 3, b, 6, 10);
-            // dragon
-            x.save(); x.translate(640, 200); x.scale(0.9, 0.9); x.fillStyle = '#140c14';
-            x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(-60, -80, -150, -50); x.quadraticCurveTo(-80, -30, -40, 10); x.quadraticCurveTo(-90, 10, -130, 60); x.quadraticCurveTo(-40, 40, 10, 20);
-            x.quadraticCurveTo(60, 30, 90, 10); x.lineTo(110, 0); x.lineTo(90, -6); x.quadraticCurveTo(50, -10, 0, 0); x.fill();
-            x.beginPath(); x.moveTo(0, 6); x.quadraticCurveTo(60, -100, 130, -60); x.quadraticCurveTo(90, -50, 40, 10); x.fill();
-            x.restore();
-            x.fillStyle = 'rgba(0,0,0,0.35)'; x.fillRect(0, 600, VW, 168);
-            Art.add(this, 'menubg', c);
-        }
+        if (!this.textures.exists('menubg')) Brush.sprite(this, 'menubg', VW, VH, x => Towns.title(x));
         this.add.image(0, 0, 'menubg').setOrigin(0);
         UI.text(this, VW / 2, 70, 'Heroes of the Realm', 54, '#f8e0a0', { origin: 0.5, title: true, stroke: 6 });
         UI.text(this, VW / 2, 122, 'Might & Magic Conquest', 22, '#e0c080', { origin: 0.5, title: true, stroke: 4 });
@@ -65,7 +47,7 @@ class MenuScene extends Phaser.Scene {
     keep(o) { this.ui.push(o); return o; }
     mainMenu() {
         this.clearUI();
-        const p = this.keep(UI.panel(this, VW / 2 - 160, 200, 320, 330, { alpha: 0.92 }));
+        const p = this.keep(UI.panel(this, VW / 2 - 160, 200, 320, 330));
         const hasAuto = !!Core.saveMeta('auto');
         const items = [
             ['New Game', () => this.newGameMenu()],
@@ -80,7 +62,7 @@ class MenuScene extends Phaser.Scene {
     newGameMenu() {
         this.clearUI();
         const o = this.opts;
-        const p = this.keep(UI.panel(this, 112, 160, 800, 560, { alpha: 0.95 }));
+        const p = this.keep(UI.panel(this, 112, 160, 800, 560));
         p.add(UI.text(this, 400, 16, 'New Random Map', 26, UI.GOLDS, { origin: [0.5, 0], title: true }));
         const row = (y, label, opts, cur, onPick, w = 150) => {
             p.add(UI.text(this, 30, y + 8, label, 17, UI.GOLDS, { title: true }));

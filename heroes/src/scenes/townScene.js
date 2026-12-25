@@ -1,91 +1,9 @@
 // Town screen: a painted panorama of the town's buildings plus garrison, visiting hero and all town
 // services (build, recruit, mage guild, market, tavern, blacksmith).
 const TOWN_POS = {
-    walls: [512, 238], hall: [512, 300], mage: [880, 292], d7: [170, 262],
-    silo: [70, 352], market: [190, 360], tavern: [340, 352], blacksmith: [690, 352],
-    d1: [60, 414], d2: [235, 414], d3: [410, 414], d4: [600, 416], d5: [780, 414], d6: [952, 414],
-};
-
-const TownArt = {
-    draw(fac, id, lvl, up) {
-        const F = FACTIONS[fac], A = Art;
-        const wall = F.wall, roof = F.roof, trim = F.trim, dk = A.shade(wall, 0.75);
-        const ctxSize = { walls: [1024, 140], hall: [220, 190], mage: [110, 220], silo: [80, 100], market: [140, 90], tavern: [140, 110], blacksmith: [140, 110] }[id] || (id === 'd7' ? [190, 200] : [160, 130]);
-        const [c, x] = A.canvas(ctxSize[0], ctxSize[1]);
-        const W = ctxSize[0], H = ctxSize[1];
-        const roofShape = (x0, y0, w, h, col) => {
-            if (fac === 'necropolis' || fac === 'tower') A.poly(x, [[x0 - 4, y0], [x0 + w / 2, y0 - h * 1.3], [x0 + w + 4, y0]], col, 2);
-            else if (fac === 'inferno') { A.poly(x, [[x0 - 4, y0], [x0 + w * 0.2, y0 - h], [x0 + w * 0.5, y0 - h * 0.6], [x0 + w * 0.8, y0 - h * 1.1], [x0 + w + 4, y0]], col, 2); }
-            else if (fac === 'stronghold') A.poly(x, [[x0 - 6, y0], [x0 + w / 2, y0 - h * 0.8], [x0 + w + 6, y0]], '#b08850', 2);
-            else A.poly(x, [[x0 - 4, y0], [x0 + w / 2, y0 - h], [x0 + w + 4, y0]], col, 2);
-        };
-        const window = (wx, wy, lit) => { x.beginPath(); x.moveTo(wx, wy + 10); x.lineTo(wx, wy + 3); x.arc(wx + 3, wy + 3, 3, Math.PI, 0); x.lineTo(wx + 6, wy + 10); x.closePath(); x.fillStyle = lit ? '#f0d070' : '#2a2020'; x.fill(); x.lineWidth = 1; x.strokeStyle = A.INK; x.stroke(); };
-        const block = (x0, y0, w, h, col) => { A.rect(x, x0, y0, w, h, col || wall, 2); A.rect(x, x0 + 2, y0 + 2, w * 0.3, h - 4, A.shade(col || wall, 1.08)); };
-        const banner = (bx, by, col) => { A.line(x, [[bx, by], [bx, by - 26]], 2, A.INK); A.poly(x, [[bx, by - 26], [bx + 14, by - 22], [bx, by - 16]], col, 1); };
-        switch (id) {
-            case 'walls': {
-                const towers = lvl;
-                A.rect(x, 0, 70, W, 70, dk, 2);
-                for (let i = 0; i < 64; i++) A.rect(x, i * 16, 60, 10, 12, dk, 1.5);
-                const tw = (tx, h) => { block(tx - 24, 140 - h, 48, h, A.shade(wall, 0.85)); roofShape(tx - 26, 140 - h, 52, 30, roof); window(tx - 3, 140 - h + 20, true); };
-                tw(40, 110); tw(984, 110);
-                if (towers >= 2) { tw(300, 125); tw(724, 125); }
-                if (towers >= 3) { tw(150, 130); tw(874, 130); }
-                break;
-            }
-            case 'hall': {
-                const s = 0.7 + lvl * 0.1;
-                const w = 180 * s, h = 90 * s, x0 = (W - w) / 2, y0 = H - h;
-                if (lvl >= 3) for (let i = 0; i < 6; i++) A.rect(x, x0 + 8 + i * (w - 20) / 5, y0, 6, h, '#ece4d4', 1.5);
-                block(x0 + (lvl >= 3 ? 14 : 0), y0 + (lvl >= 3 ? 10 : 0), w - (lvl >= 3 ? 28 : 0), h - (lvl >= 3 ? 10 : 0));
-                if (lvl >= 3) { x.beginPath(); x.arc(W / 2, y0, w * 0.22, Math.PI, 0); x.closePath(); x.fillStyle = lvl === 4 ? '#f0c030' : roof; x.fill(); x.lineWidth = 2; x.strokeStyle = A.INK; x.stroke(); A.line(x, [[W / 2, y0 - w * 0.22], [W / 2, y0 - w * 0.22 - 16]], 2, A.INK); }
-                else roofShape(x0, y0, w, 50 * s, lvl === 1 ? '#8a5a2a' : roof);
-                for (let i = 0; i < 4; i++) window(x0 + 20 + i * (w - 46) / 3, y0 + 20, i % 2 === 0);
-                A.rect(x, W / 2 - 10, H - 26, 20, 26, '#4a3020', 1.5);
-                if (lvl >= 2) banner(x0 + 10, y0 - 8, trim);
-                break;
-            }
-            case 'mage': {
-                const fh = 34;
-                for (let i = 0; i < lvl; i++) { const w = 54 - i * 6; block((W - w) / 2, H - (i + 1) * fh, w, fh, A.shade(wall, 1 - i * 0.05)); window(W / 2 - 3, H - (i + 1) * fh + 10, true); }
-                roofShape((W - 54 + lvl * 6) / 2, H - lvl * fh, 54 - lvl * 6, 34, '#6a3aa0');
-                A.glow(x, W / 2, H - lvl * fh - 44, 18, '#a080ff', 0.9);
-                A.oval(x, W / 2, H - lvl * fh - 44, 5, 5, '#e0d0ff', 1);
-                break;
-            }
-            case 'tavern':
-                block(14, 40, 110, 70, '#b09070'); roofShape(10, 40, 118, 34, '#8a3a1a');
-                A.rect(x, 60, 80, 18, 30, '#4a3020', 1.5); window(28, 56, true); window(98, 56, true);
-                A.line(x, [[124, 52], [136, 52]], 2, A.INK); A.rect(x, 126, 54, 12, 14, '#c8a040', 1); break;
-            case 'market':
-                for (let i = 0; i < 3; i++) { const sx = 6 + i * 44; A.rect(x, sx + 2, 50, 38, 40, '#a07850', 1.5); A.poly(x, [[sx - 2, 52], [sx + 21, 34], [sx + 44, 52]], ['#d04040', '#4060d0', '#e0b030'][i], 1.5); A.oval(x, sx + 12, 66, 5, 4, '#f08030', 1); A.oval(x, sx + 26, 66, 5, 4, '#80c040', 1); }
-                break;
-            case 'silo':
-                A.rrect(x, 16, 20, 48, 80, 6, '#c0a070', 2); A.oval(x, 40, 20, 24, 10, '#8a5a2a', 2);
-                for (let i = 0; i < 4; i++) A.line(x, [[18, 40 + i * 16], [62, 40 + i * 16]], 1.5, '#8a6a3a'); break;
-            case 'blacksmith':
-                block(10, 44, 100, 66, '#8a7a6a'); roofShape(6, 44, 108, 26, '#4a4a50');
-                A.rect(x, 86, 6, 16, 40, '#6a5a50', 1.5); A.glow(x, 94, 4, 14, '#a0a0a0', 0.5);
-                A.glow(x, 44, 92, 18, '#ff6010', 0.8); A.rect(x, 30, 80, 30, 30, '#2a1a10', 1.5);
-                A.poly(x, [[100, 104], [130, 104], [126, 96], [104, 96]], '#505058', 1.5); break;
-            default: { // dwellings
-                const t = +id.slice(1);
-                const col = A.shade(wall, 0.9 + (t % 3) * 0.06);
-                if (t === 1) { block(30, 60, 100, 70, col); roofShape(26, 60, 108, 40, roof); A.rect(x, 70, 96, 20, 34, '#4a3020', 1.5); window(44, 80, true); window(108, 80, true); }
-                if (t === 2) { block(56, 20, 48, 110, col); roofShape(52, 20, 56, 36, roof); window(77, 40, true); window(77, 70, false); block(20, 80, 40, 50, col); block(100, 80, 40, 50, col); }
-                if (t === 3) { block(40, 30, 80, 100, col); roofShape(36, 30, 88, 50, roof); window(56, 60, true); window(94, 60, true); A.rect(x, 70, 100, 20, 30, '#3a2a1a', 1.5); }
-                if (t === 4) { block(10, 60, 140, 70, col); for (let i = 0; i < 6; i++) A.rect(x, 12 + i * 24, 50, 14, 12, col, 1.5); for (let i = 0; i < 4; i++) window(26 + i * 34, 80, i % 2 === 0); A.rect(x, 68, 100, 24, 30, '#3a2a1a', 1.5); }
-                if (t === 5) { block(30, 50, 100, 80, col); for (let i = 0; i < 5; i++) A.rect(x, 32 + i * 22, 50, 8, 80, '#ece4d4', 1.2); roofShape(26, 50, 108, 36, roof); A.glow(x, 80, 30, 14, '#fff0a0', 0.6); }
-                if (t === 6) { block(6, 56, 148, 74, col); roofShape(2, 56, 156, 44, roof); x.beginPath(); x.moveTo(60, 130); x.lineTo(60, 100); x.arc(80, 100, 20, Math.PI, 0); x.lineTo(100, 130); x.fillStyle = '#2a1e14'; x.fill(); x.lineWidth = 2; x.strokeStyle = A.INK; x.stroke(); }
-                if (t === 7) { A.poly(x, [[10, 200], [30, 90], [70, 40], [120, 30], [160, 70], [182, 200]], A.shade(wall, 0.7), 2); x.beginPath(); x.moveTo(70, 200); x.lineTo(70, 140); x.arc(98, 140, 28, Math.PI, 0); x.lineTo(126, 200); x.fillStyle = '#1a1010'; x.fill(); x.lineWidth = 2; x.strokeStyle = A.INK; x.stroke(); A.glow(x, 98, 150, 30, F.trim, 0.5); }
-                if (up) { banner(t === 7 ? 70 : 24, t === 7 ? 60 : 64, trim); banner(t === 7 ? 150 : 136, t === 7 ? 80 : 64, trim); A.line(x, [[20, H - 3], [W - 20, H - 3]], 3, trim); }
-                // emblem: tier creature head-on
-                break;
-            }
-        }
-        A.light(x, W, H, 0.22);
-        return c;
-    },
+    walls: [512, 262], hall: [512, 326], mage: [938, 330], d7: [106, 330],
+    silo: [238, 322], market: [330, 334], tavern: [692, 332], blacksmith: [818, 336],
+    d1: [88, 438], d2: [244, 438], d3: [396, 438], d4: [630, 438], d5: [782, 438], d6: [936, 438],
 };
 
 class TownScene extends Phaser.Scene {
@@ -94,6 +12,7 @@ class TownScene extends Phaser.Scene {
     get t() { return G.objects[this.townId]; }
     create() {
         this.input.mouse.disableContextMenu();
+        UI.sharp(this);
         this._modalDepth = 0; this._modals = 0;
         this.root = this.add.container(0, 0);
         this.build();
@@ -111,24 +30,7 @@ class TownScene extends Phaser.Scene {
         this.children.list.filter(o => o !== this.root).forEach(o => o.destroy());
         const t = this.t, F = FACTIONS[t.faction];
         // panorama
-        const g = this.add.graphics();
-        g.fillGradientStyle(Phaser.Display.Color.HexStringToColor(F.sky[0]).color, Phaser.Display.Color.HexStringToColor(F.sky[0]).color, Phaser.Display.Color.HexStringToColor(F.sky[1]).color, Phaser.Display.Color.HexStringToColor(F.sky[1]).color, 1).fillRect(0, 0, VW, 440);
-        const hills = Phaser.Display.Color.HexStringToColor(Art.shade(F.ground, 0.8)).color;
-        g.fillStyle(hills, 1);
-        g.beginPath(); g.moveTo(0, 240);
-        for (let x = 0; x <= VW; x += 32) g.lineTo(x, 220 + Math.sin(x * 0.012 + t.faction.length) * 26 + Math.sin(x * 0.031) * 10);
-        g.lineTo(VW, 440); g.lineTo(0, 440); g.closePath(); g.fillPath();
-        g.fillStyle(Phaser.Display.Color.HexStringToColor(F.ground).color, 1).fillRect(0, 300, VW, 140);
-        // sun / moon
-        g.fillStyle(t.faction === 'necropolis' ? 0xd8e0e8 : t.faction === 'inferno' ? 0xff8040 : 0xfff0b0, 0.9).fillCircle(880, 70, 30);
-        // a cobbled road through the town and some greenery between the buildings
-        g.fillStyle(0x9a8466, 1).fillPoints([{ x: 430, y: 440 }, { x: 594, y: 440 }, { x: 528, y: 298 }, { x: 496, y: 298 }], true);
-        g.fillStyle(0xb8a484, 1).fillPoints([{ x: 446, y: 440 }, { x: 578, y: 440 }, { x: 524, y: 300 }, { x: 500, y: 300 }], true);
-        const r = Art.rnd(t.x * 31 + t.y);
-        for (let i = 0; i < 14; i++) {
-            const tx = 30 + r() * 960, ty = 250 + r() * 50;
-            this.add.image(tx, ty, `decor_${FACTIONS[t.faction].terrain}_${Math.floor(r() * 6)}`).setOrigin(0.5, 1).setScale(0.9 + r() * 0.4);
-        }
+        this.add.image(0, 0, Towns.view(this, t.faction)).setOrigin(0);
         const order = ['walls', 'd7', 'hall', 'mage', 'silo', 'market', 'tavern', 'blacksmith', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'];
         for (const id of order) {
             let bid = id, lvl = 1, up = false;
@@ -137,21 +39,21 @@ class TownScene extends Phaser.Scene {
             else if (id === 'mage') { lvl = [5, 4, 3, 2, 1].find(l => t.built['mage' + l]) || 0; if (!lvl) continue; bid = 'mage' + lvl; }
             else if (/^d\d$/.test(id)) { if (!t.built[id]) continue; up = !!t.built['u' + id[1]]; }
             else if (!t.built[id]) continue;
-            const key = `tb_${t.faction}_${id}_${lvl}_${up ? 1 : 0}`;
-            if (!this.textures.exists(key)) Art.add(this, key, TownArt.draw(t.faction, id, lvl, up));
             const [px, py] = TOWN_POS[id];
-            const im = this.add.image(px, py, key).setOrigin(0.5, 1);
+            const im = this.add.image(px, py, Towns.building(this, t.faction, id, lvl, up)).setOrigin(0.5, 1);
             if (id !== 'walls') {
-                im.setInteractive({ useHandCursor: true, pixelPerfect: true, alphaTolerance: 10 });
+                // only where the building is painted, as they stand in front of each other
+                const pic = im.frame.source.image, k = pic.width / im.width, ctx = pic.getContext('2d');
+                im.setInteractive({ useHandCursor: true, hitArea: new Phaser.Geom.Rectangle(0, 0, im.width, im.height), hitAreaCallback: (a, x, y) => a.contains(x, y) && ctx.getImageData(x * k, y * k, 1, 1).data[3] > 100 });
                 const label = /^d\d$/.test(id) ? buildingName(t.faction, up ? 'u' + id[1] : id) : buildingName(t.faction, bid);
                 im.on('pointerover', () => { im.setTint(0xffffd0); this.status(label); });
                 im.on('pointerout', () => { im.clearTint(); this.status(''); });
                 im.on('pointerup', (p) => { if (p.rightButtonReleased()) return; this.clickBuilding(id); });
-                im.on('pointerdown', (p) => { if (!p.rightButtonDown()) return; const pop = UI.popup(this, p.x, p.y - 60, [label, BUILDINGS[up ? 'u' + id[1] : bid].d]); this.input.once('pointerup', () => pop.destroy()); });
+                im.on('pointerdown', (p) => { if (!p.rightButtonDown()) return; const pop = UI.popup(this, UI.at(p).x, UI.at(p).y - 60, [label, BUILDINGS[up ? 'u' + id[1] : bid].d]); this.input.once('pointerup', () => pop.destroy()); });
             }
         }
         // bottom panel
-        UI.panel(this, 0, 440, VW, VH - 440);
+        UI.panel(this, 0, 440, VW, VH - 440, { plain: true });
         UI.text(this, 16, 452, t.name, 22, UI.GOLDS, { title: true });
         const inc = Core.townIncome(t);
         UI.text(this, 16, 482, `${F.name} · Income ${inc.gold} gold/day${t.builtToday ? ' · Already built today' : ''}`, 14, UI.DIM);
@@ -283,8 +185,7 @@ class TownScene extends Phaser.Scene {
             else if (id.startsWith('mage')) { lid = 'mage'; lvl = +id[4]; }
             else if (['fort', 'citadel', 'castle'].includes(id)) { lid = 'hall'; lvl = 2; }
             else if (/^u\d$/.test(id)) { lid = 'd' + id[1]; up = true; }
-            const key = ['fort', 'citadel', 'castle'].includes(id) ? null : `tb_${t.faction}_${lid}_${lvl}_${up ? 1 : 0}`;
-            if (key && !this.textures.exists(key)) Art.add(this, key, TownArt.draw(t.faction, lid, lvl, up));
+            const key = ['fort', 'citadel', 'castle'].includes(id) ? null : Towns.building(this, t.faction, lid, lvl, up);
             if (key) { const im = this.add.image(x + cw / 2, y + 96, key).setOrigin(0.5, 1); im.setScale(Math.min(1, 130 / im.width, 84 / im.height)); m.add(im); }
             else { const im = this.add.image(x + cw / 2, y + 92, 'town_' + t.faction).setOrigin(0.5, 1).setScale(0.6); m.add(im); }
             m.add(UI.text(this, x + cw / 2, y + 100, buildingName(t.faction, id), 13, st === 'built' ? '#f0d060' : UI.TXT, { origin: [0.5, 0], wrap: cw - 6, align: 'center' }));
@@ -349,7 +250,7 @@ class TownScene extends Phaser.Scene {
                     m.close(); this.build(); this.recruitScreen(only);
                 }
             });
-            z.on('pointerdown', (pp) => { if (!pp.rightButtonDown()) return; const pop = UI.popup(this, pp.x, pp.y - 120, UI.creatureInfo(this, cid)); this.input.once('pointerup', () => pop.destroy()); });
+            z.on('pointerdown', (pp) => { if (!pp.rightButtonDown()) return; const pop = UI.popup(this, UI.at(pp).x, UI.at(pp).y - 120, UI.creatureInfo(this, cid)); this.input.once('pointerup', () => pop.destroy()); });
             m.add(z);
         });
         m.add(UI.button(this, 300, 474, 140, 34, 'Recruit All', () => {
@@ -373,7 +274,7 @@ class TownScene extends Phaser.Scene {
             t.guild[l - 1].forEach((s, i) => {
                 const x = 140 + i * 180;
                 const im = this.add.image(x + 24, y + 40, Art.spell(this, s)).setInteractive({ useHandCursor: true });
-                im.on('pointerdown', (p) => { const pop = UI.popup(this, p.x, p.y - 80, [SPELLS[s].name, `Level ${SPELLS[s].lvl}, cost ${SPELLS[s].cost}`, spellDesc(s, null)]); this.input.once('pointerup', () => pop.destroy()); });
+                im.on('pointerdown', (p) => { const pop = UI.popup(this, UI.at(p).x, UI.at(p).y - 80, [SPELLS[s].name, `Level ${SPELLS[s].lvl}, cost ${SPELLS[s].cost}`, spellDesc(s, null)]); this.input.once('pointerup', () => pop.destroy()); });
                 m.add(im);
                 m.add(UI.text(this, x + 54, y + 30, SPELLS[s].name, 14, UI.TXT, { wrap: 120 }));
             });

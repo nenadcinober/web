@@ -1,6 +1,6 @@
 // The adventure map: terrain, objects, heroes, fog, minimap, side panel and the turn loop.
-const TS = 32, CHUNK = 16, VIEW_W = 800, VIEW_H = 736;
-const TERRAIN_ORDER = [T.SWAMP, T.DIRT, T.SAND, T.ROUGH, T.LAVA, T.GRASS, T.SNOW];
+const DARK = '#1a1226'; // what has not been explored
+const TS = 32, CHUNK = 16, VIEW_W = 800, VIEW_H = 736, FOG = 8;
 
 class AdventureScene extends Phaser.Scene {
     constructor() { super('Adventure'); }
@@ -8,8 +8,9 @@ class AdventureScene extends Phaser.Scene {
     create() {
         this._mapMode = false;
         this._modalDepth = 0; this._modals = 0; this.ended = false;
-        this.uiCam = this.cameras.add(0, 0, VW, VH);
-        this.cameras.main.setViewport(0, 0, VIEW_W, VIEW_H).setBackgroundColor('#000000');
+        const K = Brush.K;
+        this.uiCam = this.cameras.add(0, 0, VW * K, VH * K).setZoom(K).setOrigin(0);
+        this.cameras.main.setViewport(0, 0, VIEW_W * K, VIEW_H * K).setZoom(K).setBackgroundColor(DARK);
         this.events.on('addedtoscene', go => { (this._mapMode ? this.uiCam : this.cameras.main).ignore(go); });
         this.busy = false;
         this.selHero = null; this.selTown = null; this.path = null; this.pathSprites = [];
@@ -42,124 +43,52 @@ class AdventureScene extends Phaser.Scene {
         this.mapMode(() => {
             this.chunks = [];
             const cw = Math.ceil(W / CHUNK), ch = Math.ceil(H / CHUNK);
-            for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
-                const key = `chunk_${cx}_${cy}`;
-                if (this.textures.exists(key)) this.textures.remove(key);
-                const tex = this.textures.createCanvas(key, CHUNK * TS, CHUNK * TS);
-                this.drawChunk(tex.getContext(), cx, cy);
-                tex.refresh();
-                this.add.image(cx * CHUNK * TS, cy * CHUNK * TS, key).setOrigin(0).setDepth(-10);
-            }
+            // what stood here before a new game or a loaded one
+            for (const k of this.textures.getTextureKeys()) if (k.startsWith('chunk_')) this.textures.remove(k);
+            for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) this.chunks.push({ cx, cy, im: null });
             // decor
             for (const d of G.decor) {
-                const t = G.terrain[Core.idx(d.x, d.y)] || T.GRASS;
-                const key = d.w ? `wall_${t}_${d.v % 4}` : `decor_${t}_${d.v % 6}`;
-                this.add.image(d.x * TS + TS / 2, d.y * TS + TS + (d.w ? 6 : 2), key).setOrigin(0.5, 1).setDepth(d.y * 10 + 2);
+                const h = Land.hash(d.x, d.y, 9), key = Land.plant(this, G.terrain[Core.idx(d.x, d.y)] || T.GRASS, d.v + Math.floor(h * 24), d.w);
+                this.add.image(d.x * TS + TS / 2 + (h - 0.5) * 6, d.y * TS + TS - (d.w ? 0 : 4), key).setOrigin(0.5, Land.FOOT).setFlipX(h * 10 % 1 < 0.5).setDepth(d.y * 10 + 2);
             }
             this.pathLayer = this.add.container(0, 0).setDepth(100000);
-            // fog chunks
-            this.fog = [];
-            for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
-                const key = `fog_${cx}_${cy}`;
-                if (this.textures.exists(key)) this.textures.remove(key);
-                const tex = this.textures.createCanvas(key, CHUNK * TS, CHUNK * TS);
-                const im = this.add.image(cx * CHUNK * TS, cy * CHUNK * TS, key).setOrigin(0).setDepth(200000);
-                this.fog.push({ cx, cy, tex, im });
-            }
+            // the fog is one small picture, stretched over the whole map
+            if (this.textures.exists('fog')) this.textures.remove('fog');
+            this.fog = this.textures.createCanvas('fog', W * FOG, H * FOG);
+            this.add.image(0, 0, 'fog').setOrigin(0).setScale(TS / FOG).setDepth(200000);
             this.hoverRect = this.add.rectangle(0, 0, TS, TS).setOrigin(0).setStrokeStyle(1, 0xffffff, 0.35).setDepth(150000);
         });
         this.drawFog();
     }
-    drawChunk(ctx, cx, cy) {
-        const x0 = cx * CHUNK, y0 = cy * CHUNK, W = G.W, H = G.H;
-        const pat = t => ctx.createPattern(Art.terrainPattern(t), 'repeat');
-        ctx.fillStyle = pat(T.WATER); ctx.fillRect(0, 0, CHUNK * TS, CHUNK * TS);
-        const tiles = (t) => {
-            const out = [];
-            for (let y = y0 - 1; y <= y0 + CHUNK; y++) for (let x = x0 - 1; x <= x0 + CHUNK; x++) {
-                if (x < 0 || y < 0 || x >= W || y >= H) continue;
-                if (G.terrain[y * W + x] === t) out.push([(x - x0) * TS, (y - y0) * TS]);
-            }
-            return out;
-        };
-        // shore: a sandy lip under every land tile that touches water
-        const land = [];
-        for (let y = y0 - 1; y <= y0 + CHUNK; y++) for (let x = x0 - 1; x <= x0 + CHUNK; x++) {
-            if (x < 0 || y < 0 || x >= W || y >= H) continue;
-            if (G.terrain[y * W + x] !== T.WATER) land.push([(x - x0) * TS, (y - y0) * TS]);
-        }
-        ctx.fillStyle = '#c8b480'; ctx.beginPath();
-        for (const [px, py] of land) ctx.roundRect(px - 5, py - 5, TS + 10, TS + 10, 12);
-        ctx.fill();
-        ctx.fillStyle = 'rgba(255,255,255,0.25)'; ctx.beginPath();
-        for (const [px, py] of land) ctx.roundRect(px - 7, py - 7, TS + 14, TS + 14, 14);
-        ctx.globalCompositeOperation = 'destination-over'; ctx.fill(); ctx.globalCompositeOperation = 'source-over';
-        for (const t of TERRAIN_ORDER) {
-            const ts = tiles(t);
-            if (!ts.length) continue;
-            ctx.fillStyle = pat(t); ctx.beginPath();
-            for (const [px, py] of ts) ctx.roundRect(px - 3, py - 3, TS + 6, TS + 6, 9);
-            ctx.fill();
-        }
-        // roads
-        const isRoad = (x, y) => x >= 0 && y >= 0 && x < W && y < H && G.road[y * W + x];
-        const segs = [];
-        for (let y = y0 - 1; y <= y0 + CHUNK; y++) for (let x = x0 - 1; x <= x0 + CHUNK; x++) {
-            if (!isRoad(x, y)) continue;
-            const px = (x - x0) * TS + TS / 2, py = (y - y0) * TS + TS / 2;
-            let any = false;
-            for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [-1, 1]]) {
-                if (!isRoad(x + dx, y + dy)) continue;
-                if (dx && dy && (isRoad(x + dx, y) || isRoad(x, y + dy))) continue;
-                segs.push([px, py, px + dx * TS, py + dy * TS]); any = true;
-            }
-            if (!any) segs.push([px, py, px, py]);
-        }
-        for (const [w, c] of [[16, 'rgba(60,40,20,0.5)'], [12, '#9a8466'], [7, '#b8a484']]) {
-            ctx.lineWidth = w; ctx.strokeStyle = c; ctx.lineCap = 'round'; ctx.beginPath();
-            for (const s of segs) { ctx.moveTo(s[0], s[1]); ctx.lineTo(s[2], s[3]); }
-            ctx.stroke();
-        }
-        const rr = Art.rnd(cx * 31 + cy * 17);
-        ctx.fillStyle = 'rgba(80,60,40,0.5)';
-        for (const s of segs) for (let i = 0; i < 4; i++) { const f = rr(); ctx.fillRect(s[0] + (s[2] - s[0]) * f + rr() * 8 - 4, s[1] + (s[3] - s[1]) * f + rr() * 8 - 4, 2, 2); }
+    // Paints the ground that has come into view, and one part a frame of what may come next. Ground
+    // that is far off is let go: a large map has 36 parts, each up to 4 MB.
+    paintGround() {
+        const v = this.view(), size = CHUNK * TS;
+        let ahead = true;
+        this.chunks.forEach(c => {
+            const x = c.cx * size, y = c.cy * size, off = Math.max(x - v.x - VIEW_W, v.x - x - size, y - v.y - VIEW_H, v.y - y - size);
+            if (c.im) { if (off > size * 1.5) { c.im.destroy(); this.textures.remove(c.im.texture); c.im = null; } return; }
+            if (!c.seen || off > 200 || (off > 0 && !ahead)) return;
+            if (off > 0) ahead = false;
+            // a unit larger, so that no gap shows between two parts
+            const key = Brush.sprite(this, `chunk_${c.cx}_${c.cy}`, size + 1, size + 1, g => Land.part(g, c.cx * CHUNK, c.cy * CHUNK, CHUNK));
+            this.mapMode(() => { c.im = this.add.image(x, y, key).setOrigin(0).setDepth(-10); });
+        });
     }
-    drawFog(only) {
-        const ex = Core.human().explored, W = G.W, H = G.H;
-        for (const f of this.fog) {
-            if (only && !only.has(f.cx + ',' + f.cy)) continue;
-            const ctx = f.tex.getContext();
-            const x0 = f.cx * CHUNK, y0 = f.cy * CHUNK;
-            // chunks with nothing explored near them are plain black: skip the costly blur
-            let seen = false;
-            for (let y = Math.max(0, y0 - 1); y <= Math.min(H - 1, y0 + CHUNK) && !seen; y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(W - 1, x0 + CHUNK); x++) if (ex[y * W + x]) { seen = true; break; }
-            if (!seen) {
-                if (f.black) continue;
-                ctx.fillStyle = '#000000'; ctx.fillRect(0, 0, CHUNK * TS, CHUNK * TS);
-                f.black = true; f.tex.refresh();
-                continue;
-            }
-            f.black = false;
-            ctx.clearRect(0, 0, CHUNK * TS, CHUNK * TS);
-            ctx.filter = 'blur(5px)';
-            ctx.fillStyle = '#000000'; ctx.beginPath();
-            let any = false;
-            for (let y = y0 - 1; y <= y0 + CHUNK; y++) for (let x = x0 - 1; x <= x0 + CHUNK; x++) {
-                if (x < 0 || y < 0 || x >= W || y >= H) { ctx.rect((x - x0) * TS - 4, (y - y0) * TS - 4, TS + 8, TS + 8); any = true; continue; }
-                if (!ex[y * W + x]) { ctx.rect((x - x0) * TS - 6, (y - y0) * TS - 6, TS + 12, TS + 12); any = true; }
-            }
-            if (any) ctx.fill();
-            ctx.filter = 'none';
-            f.tex.refresh();
+    drawFog() {
+        const ex = Core.human().explored, W = G.W, H = G.H, ctx = this.fog.getContext(), hidden = new Path2D();
+        for (const c of this.chunks) c.seen = false;
+        for (let y = -1; y <= H; y++) for (let x = -1, from = -1; x <= W + 1; x++) {
+            const known = Core.inMap(x, y) && ex[y * W + x];
+            if (known) this.chunks[Math.floor(y / CHUNK) * Math.ceil(W / CHUNK) + Math.floor(x / CHUNK)].seen = true;
+            if (!known && x <= W) continue;
+            // the hidden tiles up to here as one strip, much faster to fill than tile by tile
+            if (x > from) hidden.rect(from * FOG - 1.5, y * FOG - 1.5, (x - from) * FOG + 3, FOG + 3);
+            from = x + 1;
         }
-    }
-    fogChanged(x, y, r) {
-        const set = new Set();
-        for (let dy = -r - 1; dy <= r + 1; dy += 1) for (let dx = -r - 1; dx <= r + 1; dx += 1) {
-            const nx = clamp(x + dx, 0, G.W - 1), ny = clamp(y + dy, 0, G.H - 1);
-            set.add(Math.floor(nx / CHUNK) + ',' + Math.floor(ny / CHUNK));
-        }
-        this.drawFog(set);
+        ctx.clearRect(0, 0, W * FOG, H * FOG);
+        ctx.filter = 'blur(2.5px)'; ctx.fillStyle = DARK; ctx.fill(hidden); ctx.filter = 'none';
+        this.fog.refresh();
     }
 
     // ---------------- objects & heroes ----------------
@@ -206,8 +135,8 @@ class AdventureScene extends Phaser.Scene {
             for (const id in G.heroes) {
                 const h = G.heroes[id]; if (h.x < 0) continue;
                 let s = this.heroSprites[id];
-                if (!s) s = this.heroSprites[id] = this.add.image(0, 0, 'hero_' + G.players[h.owner].color).setOrigin(0.5, 1);
-                s.setPosition(h.x * TS + TS / 2, h.y * TS + TS + 2).setDepth(h.y * 10 + 7);
+                if (!s) s = this.heroSprites[id] = this.add.image(0, 0, Art.hero(this, G.players[h.owner].color)).setOrigin(0.5, 1);
+                s.setPosition(h.x * TS + TS / 2, h.y * TS + TS + 3).setDepth(h.y * 10 + 7);
                 const inTown = Core.townOfHero(h);
                 s.setAlpha(inTown ? 0.9 : 1);
                 const vis = Core.human().explored[Core.idx(h.x, h.y)];
@@ -218,10 +147,10 @@ class AdventureScene extends Phaser.Scene {
 
     // ---------------- side panel ----------------
     buildPanel() {
-        this.add.tileSprite(VIEW_W, 0, VW - VIEW_W, VH, 'stonebg').setOrigin(0);
-        UI.frame(this, VIEW_W + 1, 1, VW - VIEW_W - 2, VH - 2);
-        this.add.tileSprite(0, VIEW_H, VIEW_W, VH - VIEW_H, 'panelbg').setOrigin(0);
-        UI.frame(this, 1, VIEW_H, VIEW_W - 2, VH - VIEW_H - 1);
+        UI.tile(this, VIEW_W, 0, VW - VIEW_W, VH, 'stonebg');
+        UI.frame(this, VIEW_W + 3, 3, VW - VIEW_W - 6, VH - 6);
+        UI.tile(this, 0, VIEW_H, VIEW_W, VH - VIEW_H, 'panelbg');
+        UI.frame(this, 3, VIEW_H + 3, VIEW_W - 6, VH - VIEW_H - 6);
         // status strip over the map
         this.statusBg = this.add.rectangle(0, VIEW_H - 24, VIEW_W, 24, 0x000000, 0.55).setOrigin(0);
         this.statusText = UI.text(this, VIEW_W / 2, VIEW_H - 12, '', 15, UI.TXT, { origin: 0.5 });
@@ -229,11 +158,11 @@ class AdventureScene extends Phaser.Scene {
         this.mmSize = 200;
         if (this.textures.exists('minimap')) this.textures.remove('minimap');
         this.mmTex = this.textures.createCanvas('minimap', G.W, G.H);
-        this.add.rectangle(VIEW_W + 10, 10, 204, 204, 0x000000).setOrigin(0).setStrokeStyle(2, UI.GOLD);
+        this.add.rectangle(VIEW_W + 10, 10, 204, 204, 0x1a1226).setOrigin(0).setStrokeStyle(2, UI.GOLD);
         this.mm = this.add.image(VIEW_W + 12, 12, 'minimap').setOrigin(0).setDisplaySize(200, 200);
         this.mmView = this.add.graphics();
         this.mm.setInteractive({ useHandCursor: true });
-        const mmJump = p => { const fx = (p.x - VIEW_W - 12) / 200, fy = (p.y - 12) / 200; this.centerOn(fx * G.W, fy * G.H); };
+        const mmJump = p => { const { x, y } = UI.at(p), fx = (x - VIEW_W - 12) / 200, fy = (y - 12) / 200; this.centerOn(fx * G.W, fy * G.H); };
         this.mm.on('pointerdown', mmJump);
         this.mm.on('pointermove', p => { if (p.isDown) mmJump(p); });
         // hero + town lists
@@ -332,7 +261,7 @@ class AdventureScene extends Phaser.Scene {
         const tc = TERRAIN.map(t => hex(t.mini));
         for (let i = 0; i < W * H; i++) {
             let c;
-            if (!ex[i]) c = [0, 0, 0];
+            if (!ex[i]) c = [26, 18, 38];
             else { c = tc[G.terrain[i]]; if (G.block[i] && G.terrain[i] !== T.WATER) c = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.55]; }
             d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
         }
@@ -351,9 +280,18 @@ class AdventureScene extends Phaser.Scene {
         this.mmTex.refresh();
         this.drawMinimapView();
     }
+    // the upper left corner of the part of the map in view
+    view() { const c = this.cameras.main; return { x: c.clampX(c.scrollX) + (c.width - VIEW_W) / 2, y: c.clampY(c.scrollY) + (c.height - VIEW_H) / 2 }; }
+    // the tile under the pointer, or null beside the map
+    tileAt(p) {
+        const { x, y } = UI.at(p);
+        if (x < 0 || y < 0 || x >= VIEW_W || y >= VIEW_H) return null;
+        const w = this.cameras.main.getWorldPoint(p.x, p.y), tx = Math.floor(w.x / TS), ty = Math.floor(w.y / TS);
+        return Core.inMap(tx, ty) ? [tx, ty] : null;
+    }
     drawMinimapView() {
-        const cam = this.cameras.main, k = 200 / (G.W * TS);
-        this.mmView.clear().lineStyle(1, 0xffffff).strokeRect(VIEW_W + 12 + cam.scrollX * k, 12 + cam.scrollY * (200 / (G.H * TS)), VIEW_W * k, VIEW_H * (200 / (G.H * TS)));
+        const v = this.view(), k = 200 / (G.W * TS);
+        this.mmView.clear().lineStyle(1.5, 0xfff4c8).strokeRect(VIEW_W + 12 + v.x * k, 12 + v.y * (200 / (G.H * TS)), VIEW_W * k, VIEW_H * (200 / (G.H * TS)));
     }
     refreshAll() {
         this.syncObjects(); this.syncHeroes();
@@ -400,20 +338,18 @@ class AdventureScene extends Phaser.Scene {
         this.keys = this.input.keyboard.addKeys('UP,DOWN,LEFT,RIGHT,W,A,D');
         this.input.on('pointermove', p => {
             if (UI.anyModal(this)) return;
-            if (p.x >= VIEW_W || p.y >= VIEW_H) { this.hoverRect.setVisible(false); return; }
-            const wp = this.cameras.main.getWorldPoint(p.x, p.y);
-            const tx = Math.floor(wp.x / TS), ty = Math.floor(wp.y / TS);
-            if (!Core.inMap(tx, ty)) return;
+            const tile = this.tileAt(p);
+            if (!tile) { this.hoverRect.setVisible(false); return; }
+            const [tx, ty] = tile;
             this.hoverRect.setVisible(true).setPosition(tx * TS, ty * TS);
             this.status(this.describeTile(tx, ty));
         });
         this.input.on('pointerdown', (p, over) => {
             Sfx.unlock();
             if (over.length || UI.anyModal(this) || this.busy) return;
-            if (p.x >= VIEW_W || p.y >= VIEW_H) return;
-            const wp = this.cameras.main.getWorldPoint(p.x, p.y);
-            const tx = Math.floor(wp.x / TS), ty = Math.floor(wp.y / TS);
-            if (!Core.inMap(tx, ty)) return;
+            const tile = this.tileAt(p);
+            if (!tile) return;
+            const [tx, ty] = tile;
             if (p.rightButtonDown()) this.rightClick(p, tx, ty);
             else this.leftClick(tx, ty);
         });
@@ -465,7 +401,7 @@ class AdventureScene extends Phaser.Scene {
             if (o.type === 'site') icon = 'site_' + o.kind;
             if (o.type === 'res') icon = 'res_' + o.res;
         } else lines = [this.describeTile(x, y)];
-        const pop = UI.popup(this, p.x + 12, p.y - 60, lines, { icon, w: 300, align: 'center' });
+        const pop = UI.popup(this, UI.at(p).x + 12, UI.at(p).y - 60, lines, { icon, w: 300, align: 'center' });
         this.input.once('pointerup', () => pop.destroy());
     }
     leftClick(x, y) {
@@ -486,12 +422,13 @@ class AdventureScene extends Phaser.Scene {
         this.updatePath();
     }
     update(time, dt) {
+        this.paintGround();
         if (UI.anyModal(this) || !this.scene.isActive()) return;
         const cam = this.cameras.main, sp = dt * 0.6;
         let mx = 0, my = 0;
         if (this.keys.LEFT.isDown || this.keys.A.isDown) mx -= sp; if (this.keys.RIGHT.isDown || this.keys.D.isDown) mx += sp;
         if (this.keys.UP.isDown || this.keys.W.isDown) my -= sp; if (this.keys.DOWN.isDown) my += sp;
-        const p = this.input.activePointer;
+        const p = UI.at(this.input.activePointer);
         if (p.x >= 0 && p.y >= 0 && this.game.hasFocus && p.x < VIEW_W && p.y < VIEW_H) {
             if (p.x < 6) mx -= sp; if (p.x > VIEW_W - 6 && p.x < VIEW_W) mx += sp;
             if (p.y < 6) my -= sp; if (p.y > VIEW_H - 6 && p.y < VIEW_H) my += sp;
@@ -522,10 +459,13 @@ class AdventureScene extends Phaser.Scene {
             if (h.x !== px) s.setFlipX(h.x < px);
             s.setVisible(true);
             const cam = this.cameras.main;
-            const wx = h.x * TS + TS / 2, wy = h.y * TS + TS + 2;
-            if (wx < cam.scrollX + 120 || wx > cam.scrollX + VIEW_W - 120 || wy < cam.scrollY + 120 || wy > cam.scrollY + VIEW_H - 120) cam.pan(wx, wy, fast ? 120 : 250, 'Sine.easeInOut');
+            const wx = h.x * TS + TS / 2, wy = h.y * TS + TS + 3;
+            const v = this.view();
+            if (wx < v.x + 120 || wx > v.x + VIEW_W - 120 || wy < v.y + 120 || wy > v.y + VIEW_H - 120) cam.pan(wx, wy, fast ? 120 : 250, 'Sine.easeInOut');
             s.setDepth(Math.max(h.y, py) * 10 + 7);
-            this.tweens.add({ targets: s, x: wx, y: wy, duration: fast ? 70 : 140, onComplete: () => { s.setDepth(h.y * 10 + 7); this.drawMinimapView(); res(); } });
+            // a gallop takes two steps
+            const half = (h.x + h.y) % 2 * 4, gait = i => s.setTexture(Art.hero(this, G.players[h.owner].color, i < 0 ? 'idle0' : 'walk' + (half + i)));
+            this.tweens.add({ targets: s, x: wx, y: wy, duration: fast ? 70 : 140, onUpdate: t => gait(Math.floor(t.progress * 3.99)), onComplete: () => { gait(-1); s.setDepth(h.y * 10 + 7); this.drawMinimapView(); res(); } });
         });
     }
     makeIO() {
@@ -539,7 +479,7 @@ class AdventureScene extends Phaser.Scene {
             sfx: n => Sfx.play(n),
             onStep: async (h, px, py, rev) => {
                 Sfx.play('step');
-                if (rev) this.fogChanged(h.x, h.y, Core.sight(h) + 1);
+                if (rev) this.drawFog();
                 await this.animStep(h, px, py);
                 this.refreshPanel();
             },
@@ -766,10 +706,8 @@ class AdventureScene extends Phaser.Scene {
             this.status('Click a free, explored tile within 9 tiles. Right-click to cancel.');
             const pick = await new Promise(res => {
                 const once = (p, over) => {
-                    if (p.x >= VIEW_W || p.y >= VIEW_H) return res(null);
-                    if (p.rightButtonDown()) return res(null);
-                    const wp = this.cameras.main.getWorldPoint(p.x, p.y);
-                    res({ x: Math.floor(wp.x / TS), y: Math.floor(wp.y / TS) });
+                    const tile = this.tileAt(p);
+                    res(!tile || p.rightButtonDown() ? null : { x: tile[0], y: tile[1] });
                 };
                 this.busy = true;
                 this.input.once('pointerdown', once);

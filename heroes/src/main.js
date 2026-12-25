@@ -4,8 +4,8 @@
         window.game = new Phaser.Game({
             type: Phaser.AUTO,
             parent: 'game-container',
-            width: VW,
-            height: VH,
+            width: VW * Brush.K,
+            height: VH * Brush.K,
             backgroundColor: '#100a06',
             disableContextMenu: true,
             scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
