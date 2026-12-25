@@ -200,7 +200,12 @@ const Field = (() => {
         const fence = (a0, a1, b) => { for (const q of [-13, -6]) { limb(x, [[a0, b + q], [a1, b + q - 1]], [2.6, 2.6], L.fence, 0.9); } for (let a = a0 + 4; a < a1; a += 13) { solid(x, P(`M${a - 2.4} ${b + 2}V${b - 18}L${a} ${b - 21}L${a + 2.4} ${b - 18}V${b + 2}Z`), shade(L.fence, 1.1), 1, 0.8); } };
         if (L.fence) { fence(-4, 66, 118); if (!siege) fence(966, 1030, 114); }
         const items = SPOTS.map(([a, b, s], i) => [L.sides[i % L.sides.length], a, b, s]).filter(i => !siege || (i[1] < 500 && (i[2] < 300 || i[2] > 420)));
-        for (const [kind, a, b, s] of items.sort((p, q) => p[2] - q[2])) { x.save(); x.translate(a, b); x.scale(s, s); THINGS[kind](x, R); x.restore(); }
+        const list = items.sort((p, q) => p[2] - q[2]).map(([kind, a, b, s]) => {
+            const [c, y] = Brush.canvas(OW * s, OH * s, Brush.K, true); y.scale(s, s); y.translate(OW / 2, OH - 12); THINGS[kind](y, R);
+            return [Light.relief(c, 3), a, b, OW * s, OH * s, 12 * s];
+        });
+        Light.shadows(x, W, H, list);
+        for (const [c, a, b, w, h, foot] of list) x.drawImage(c, a - w / 2, b + foot - h, w, h);
     }
 
     // ---- the lands ----------------------------------------------------------------------------
@@ -253,7 +258,7 @@ const Field = (() => {
             blades: ['rgba(110,110,50,0.5)', 'rgba(140,140,64,0.5)', 'rgba(230,220,150,0.5)', 'rgba(160,170,80,0.5)'], many: 2600, tufts: ['#8a9440', '#a8a850', '#6a8438'], petals: ['#b07ad0', '#fffaf0', '#f6d23c', '#e8412e'], bloom: 0.45, things: ['vines', 'stones', 'thorn', 'barrel', 'vines', 'stump', 'shrine'], sides: ['vines', 'barrel', 'thorn', 'shrine', 'vines', 'stones', 'thorn', 'vines', 'vines', 'stones', 'thorn', 'vines', 'barrel', 'stones', 'thorn'], grid: 0xfff6d0, reach: 0xfff8c0,
         },
         [T.LAVA]: { // where the devils of Podravina live
-            sky: ['#4a2440', '#a83c3a', '#ffb050'], cloud: '#8a5060', hills: [['#7a3a4a', '#8a4450', '#6a3444'], ['#5a3040', '#6a3844', '#4a2a38', '#7a4044'], ['#4a2e38', '#3f2832', '#5a3840', '#4a303a']], peak: volcano, haze: '255,140,50',
+            swell: 0.6, sky: ['#4a2440', '#a83c3a', '#ffb050'], cloud: '#8a5060', hills: [['#7a3a4a', '#8a4450', '#6a3444'], ['#5a3040', '#6a3844', '#4a2a38', '#7a4044'], ['#4a2e38', '#3f2832', '#5a3840', '#4a303a']], peak: volcano, haze: '255,140,50',
             village(x) { for (const [a, h] of [[60, 26], [150, 34], [214, 24], [520, 30], [596, 40], [690, 30], [790, 36], [900, 28], [980, 38]]) { limb(x, [[a, 86], [a + 2, 86 - h]], [4, 1.6], '#3a2430', 0.9); for (const [t, d] of [[0.5, 1], [0.66, -1], [0.8, 1]]) limb(x, [[a + 1, 86 - h * t], [a + d * h * 0.32, 86 - h * (t + 0.22)]], [2, 0.8], '#3a2430', 0.7); } },
             ground: ['#8a5450', '#754448', '#623840', '#523038'], patches: ['rgba(30,10,20,0.3)', 'rgba(255,130,60,0.2)'],
             under(x, R) { strew(R, 150, (a, b, k) => pebble(x, a, b, k, pick(R, ['#5a4450', '#7a5a60', '#4a3844']))); cracks(x, R); strew(R, 70, (a, b, k) => oval(x, a, b, 1.1 * k, 1 * k, '#ffc850', 0)); },
@@ -267,14 +272,20 @@ const Field = (() => {
         const L = land(terrain), key = `field_${LANDS[terrain] ? terrain : T.GRASS}${siege ? '_siege' : ''}`;
         if (!scene.textures.exists(key)) {
             for (const k of scene.textures.getTextureKeys()) if (/^field_\d/.test(k)) scene.textures.remove(k);
-            Brush.image(scene, key, W, H, x => { const R = rng(1931); horizon(x, R, L); ground(x, R, L); sides(x, R, L, siege); });
+            Brush.image(scene, key, W, H, x => { 
+                const R = rng(1931), [far, y] = Brush.canvas(W, TOP + 5, Brush.K, true);
+                horizon(y, R, L); x.drawImage(Light.relief(far, 1.8, Brush.K, true), 0, 0, W, TOP + 5);
+                ground(x, R, L);
+                x.save(); x.translate(0, TOP); Light.roll(x, 0, TOP, W, H - TOP, { squash: 2.6, much: L.swell || 1.3 }); x.restore();
+                sides(x, R, L, siege);
+            });
         }
         return key;
     }
     // r, c: the hex it stands on, which decides what it is
     function obstacle(scene, terrain, r, c) {
         const kinds = land(terrain).things, kind = kinds[(r * 5 + c * 3) % kinds.length], key = 'field_' + kind;
-        if (!scene.textures.exists(key)) Brush.image(scene, key, OW, OH, x => { x.translate(OW / 2, OH - 12); THINGS[kind](x, rng(77)); });
+        if (!scene.textures.exists(key)) Brush.image(scene, key, OW, OH, x => { x.translate(OW / 2, OH - 12); THINGS[kind](x, rng(77)); }, 3);
         return key;
     }
 
@@ -294,10 +305,10 @@ const Field = (() => {
         stone: [24, 24, x => { x.translate(0, -8); solid(x, P('M-9 2Q-10 -8 -1 -9Q9 -9 9 0Q8 9 -1 9Q-8 9 -9 2Z'), '#b0a8b0', 1.4, 2.6, 0.3, 0.45); curve(x, 'M-2 -6q4 3 2 7', 0.9, 'rgba(50,40,70,0.5)'); }],
     };
     const footOf = name => (WORKS[name][1] - 4) / WORKS[name][1];
-    function work(scene, name) { const [w, h, draw] = WORKS[name], key = 'field_' + name; if (!scene.textures.exists(key)) Brush.image(scene, key, w, h, x => { x.lineCap = x.lineJoin = 'round'; x.translate(w / 2, h - 4); draw(x); }); return key; }
+    function work(scene, name) { const [w, h, draw] = WORKS[name], key = 'field_' + name; if (!scene.textures.exists(key)) Brush.image(scene, key, w, h, x => { x.lineCap = x.lineJoin = 'round'; x.translate(w / 2, h - 4); draw(x); }, 3); return key; }
 
     // what a chosen hex or the net of hexes looks like on this land
     const colours = terrain => { const { grid, reach, glare } = land(terrain); return { grid, reach, glare: !!glare }; };
     const FOOT = (OH - 12) / OH;
-    return { ready, obstacle, FOOT, work, footOf, colours, LANDS, THINGS, tree, poplar, house, church, tuft }; // the motifs are for the map and the towns too
+    return { TOP, ready, obstacle, FOOT, work, footOf, colours, LANDS, THINGS, tree, poplar, house, church, tuft }; // the motifs are for the map and the towns too
 })();

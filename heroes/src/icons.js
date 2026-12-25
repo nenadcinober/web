@@ -80,7 +80,7 @@ const Icons = (() => {
     };
     const PRIM = { att: x => { put(x, 0, 0, 1, () => glow(x, 0, 0, 18, 'rgba(255,120,90,0.5)', 'rgba(255,90,60,0)')); arms(x, 'sword', 1); }, def: x => shield(x, '#3a68c0', y => solid(y, heartPath(0, -1, 6), '#e8412e', 1.2, 1.2)), pow: x => { glow(x, 0, 0, 19, 'rgba(255,150,60,0.7)', 'rgba(255,120,40,0)'); bolt(x); }, know: x => book(x, '#a8342c') };
 
-    const icon = (scene, key, s, back, edge, light, f) => scene.textures.exists(key) ? key : Brush.sprite(scene, key, s, s, x => { plaque(x, s, back, edge, light); f(x); });
+    const icon = (scene, key, s, back, edge, light, f) => scene.textures.exists(key) ? key : Brush.sprite(scene, key, s, s, x => { plaque(x, s, back, edge, light); f(x); }, 2.2);
     return {
         artifact: (scene, id) => icon(scene, 'ar_' + id, 44, ...TINT[ARTIFACTS[id].cls].concat(null).slice(0, 3), ART[id]),
         spell: (scene, id) => icon(scene, 'sp_' + id, 48, BACK[SPELLS[id].lvl], GOLD, 'rgba(255,255,255,0.28)', SPELL[id]),

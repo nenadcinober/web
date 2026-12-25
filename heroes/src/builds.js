@@ -198,6 +198,6 @@ const Builds = (() => {
     for (const r of RES) { PICTURES['res_' + r] = [32, 32, HEAP[r]]; PICTURES['mine_' + r] = [96, 72, x => mine(x, r)]; }
     for (const f of FACTION_IDS) PICTURES['town_' + f] = [176, 128, x => town(x, f)];
     for (const k in SITES) PICTURES['site_' + k] = [...(SMALL_SITES.includes(k) ? [40, 44] : [64, 64]), SITE[k], 1];
-    function init(scene) { for (const k in PICTURES) { const [w, h, f, middle] = PICTURES[k]; Brush.sprite(scene, k, w, h, x => { if (middle) x.translate(w / 2, h - 3); f(x); }); } }
+    function init(scene) { for (const k in PICTURES) { const [w, h, f, middle] = PICTURES[k]; Brush.sprite(scene, k, w, h, x => { if (middle) x.translate(w / 2, h - 3); f(x); }, 2.4); } }
     return { STYLE, HEAP, init, put, clear, wall, tiles, roof, window, door, tower, house, battlements, banner, cross, coin, shard, jewel, chest, steps, V, STONE };
 })();

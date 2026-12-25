@@ -43,6 +43,7 @@ class CombatScene extends Phaser.Scene {
         this.time.delayedCall(350, () => this.loop());
     }
     update(now) {
+        this.clouds.tilePositionX = now * 0.003;
         for (const id in this.sprites) { const a = this.sprites[id].actor; if (a) a.update(now); }
         const t = performance.now();
         while (this.easel && performance.now() - t < 5) if (this.easel.next().done) this.easel = null;
@@ -61,22 +62,25 @@ class CombatScene extends Phaser.Scene {
         }
         for (const o of this.b.obstacles) {
             const [r, c] = Hex.rc(o), [cx, cy] = hexCenter(r, c);
-            this.add.image(cx, cy + 14, Field.obstacle(this, land, r, c)).setOrigin(0.5, Field.FOOT).setScale(k).setDepth(10 + r * 10);
+            new Light.Cast(this, this.add.image(cx, cy + 14, Field.obstacle(this, land, r, c)).setOrigin(0.5, Field.FOOT).setScale(k).setDepth(10 + r * 10), 7).follow();
         }
+        this.add.image(0, 0, Light.veil(this, 'veil_field', VW, 600)).setOrigin(0).setDisplaySize(VW, 600).setDepth(900);
+        this.clouds = this.add.tileSprite(0, 0, VW, 600 - Field.TOP, Light.clouds(this)).setOrigin(0).setPosition(0, Field.TOP).setTileScale(3.4, 1.4).setDepth(4);
         this.wallSprites = {};
         if (!this.b.walls) return;
         const put = (name, x, y, depth) => this.add.image(x, y, Field.work(this, name)).setOrigin(0.5, Field.footOf(name)).setScale(k).setDepth(depth);
+        const cast = im => { im.cast = new Light.Cast(this, im, 7).follow(); return im; };
         for (const sec of [...this.b.walls.sections, this.b.walls.gate]) for (const o of sec.keys) {
             const [r, c] = Hex.rc(o), [cx, cy] = hexCenter(r, c);
-            this.wallSprites[o] = put(sec === this.b.walls.gate ? 'gate' : 'wall', cx, cy + 20, 10 + r * 10);
+            this.wallSprites[o] = cast(put(sec === this.b.walls.gate ? 'gate' : 'wall', cx, cy + 20, 10 + r * 10));
         }
         // the towers stand behind the wall, at the edge of the field; the catapult across from them
         const spots = [[985, 350], [990, 190], [990, 530]];
         this.b.units.filter(u => u.struct).forEach((u, i) => {
             const [x, y] = spots[i];
-            this.sprites[u.id] = { im: put('tower', x, y, 10 + y / 4), struct: true, x, y: y - 112 };
+            this.sprites[u.id] = { im: cast(put('tower', x, y, 10 + y / 4)), struct: true, x, y: y - 112 };
         });
-        put('catapult', 52, 356, 80);
+        cast(put('catapult', 52, 356, 80));
         this.arm = put('arm', 58, 318, 81).setOrigin(0.9, 16 / 28).setAngle(-28);
     }
     drawUI() {
@@ -250,7 +254,7 @@ class CombatScene extends Phaser.Scene {
         this.hl.clear();
         const u = this.b.active; if (!u || !this.reach) return;
         if (!this.targeting) {
-            this.hl.fillStyle(this.look.reach, this.look.glare ? 0.5 : 0.3);
+            this.hl.fillStyle(this.look.reach, this.look.glare ? 0.42 : 0.2);
             for (const [k] of this.reach) {
                 const [r, c] = Hex.rc(k);
                 for (const [cr, cc] of this.b.cellsAt(u, r, c)) { const [x, y] = hexCenter(cr, cc); this.hl.fillPoints(hexPoints(x, y, 0.92), true); }
@@ -572,7 +576,7 @@ class CombatScene extends Phaser.Scene {
         }
         for (const o of e.hit ? e.keys : []) {
             const im = this.wallSprites[o], name = e.destroyed ? 'rubble' : e.gate ? 'gate' : 'cracked';
-            if (im) im.setTexture(Field.work(this, name)).setOrigin(0.5, Field.footOf(name));
+            if (im) { im.setTexture(Field.work(this, name)).setOrigin(0.5, Field.footOf(name)); im.cast.follow(); }
         }
         this.floatText(tx, ty - 40, e.hit ? (e.destroyed ? 'Destroyed!' : 'Hit!') : 'Miss', '#ffffff');
     }

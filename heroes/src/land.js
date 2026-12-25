@@ -59,7 +59,8 @@ const Land = (() => {
     const RING = [[0, 0], [1, 0], [2, 0], [2, 1], [2, 2], [1, 2], [0, 2], [0, 1]];
     const EDGE = { [T.SWAMP]: '#3f6a40', [T.DIRT]: '#7a5030', [T.SAND]: '#b88a4a', [T.ROUGH]: '#7a6a3a', [T.LAVA]: '#34202c', [T.GRASS]: '#3f8038', [T.SNOW]: '#8aa4d4' };
     const TUFTS = { [T.SWAMP]: ['#3f7a40', '#86ac50'], [T.DIRT]: ['#c8a850', '#8a9a48'], [T.SAND]: ['#a8b45a', '#8a9a48'], [T.ROUGH]: ['#8a9440', '#6a8438'], [T.LAVA]: ['#3a2430', '#8a4a3a'], [T.GRASS]: ['#3f8f38', '#5fae48'], [T.SNOW]: ['#b8a878', '#8aa0b8'] };
-    function part(x, x0, y0, n) {
+    // plants: what stands there, [picture, x, y, mirrored] with its foot at x, y; its shadow falls on the ground
+    function part(x, x0, y0, n, plants) {
         const { W, H, terrain, road } = G, at = (a, b) => a < 0 || b < 0 || a >= W || b >= H ? -1 : terrain[b * W + a];
         x.save(); x.translate(-x0 * TILE, -y0 * TILE); x.lineCap = x.lineJoin = 'round';
         const each = f => { for (let b = y0 - 2; b < y0 + n + 2; b++) for (let a = x0 - 2; a < x0 + n + 2; a++) f(a, b, at(a, b)); };
@@ -97,6 +98,9 @@ const Land = (() => {
             for (let i = 0; i < 5; i++) oval(x, m[0] + (R() - 0.5) * 12, m[1] + (R() - 0.5) * 12, 0.8 + R(), 0.6 + R() * 0.5, pick(R, ['#a87a4a', '#f4dcb0']), 0);
         });
         x.restore();
+        const size = n * TILE + 1, left = x0 * TILE, top = y0 * TILE;
+        Light.roll(x, left, top, size, size, { hold: (a, b) => ({ [T.WATER]: 0.25, [T.LAVA]: 0.6 })[at(Math.floor(a / TILE), Math.floor(b / TILE))] ?? 1 });
+        Light.shadows(x, size, size, plants.filter(p => p[1] > left - 110 && p[1] < left + size + 40 && p[2] > top - 10 && p[2] < top + size + 40).map(([pic, a, b, flip]) => [pic, a - left, b - top, PW, PH, 8, flip]));
     }
 
     // ---- what grows on it, with its foot in the middle of the lower edge ---------------------------------
@@ -162,7 +166,7 @@ const Land = (() => {
     // rise: the woods and heights between two lands, else what stands about inside one
     function plant(scene, t, v, rise) {
         const list = (rise ? RISES : GROWS)[t], i = v % list.length, key = `${rise ? 'rise' : 'grow'}_${t}_${i}`;
-        if (!scene.textures.exists(key)) Brush.sprite(scene, key, PW, PH, x => { x.translate(PW / 2, PH - 8); list[i](x, rng(t * 131 + i * 7 + (rise ? 999 : 0))); });
+        if (!scene.textures.exists(key)) Brush.sprite(scene, key, PW, PH, x => { x.translate(PW / 2, PH - 8); list[i](x, rng(t * 131 + i * 7 + (rise ? 999 : 0))); }, 2.6);
         return key;
     }
     return { pattern, part, plant, hash, FOOT: (PH - 8) / PH, GROWS };

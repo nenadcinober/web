@@ -4,7 +4,7 @@ const UI = {
     init(scene) {
         const { paint, curve, line, oval, leaf, flower, solid, ovalPath, pick, INK } = Brush, S = 128;
         // boards painted dark, and stones: both join on every side
-        const tile = (key, seed, f) => { const [c, x] = Brush.canvas(S, S); f(x, Brush.rng(seed)); Brush.register(scene, key, c); };
+        const tile = (key, seed, f) => { const [c, x] = Brush.canvas(S, S, Brush.K, true); f(x, Brush.rng(seed)); Brush.register(scene, key, Light.relief(c, 2, Brush.K, true)); };
         const around = (x, u, v, w, h, f) => { for (const a of [0, -S]) for (const b of [0, -S]) if (u + a + w > 0 && v + b + h > 0) { x.save(); x.translate(u + a, v + b); f(); x.restore(); } };
         tile('panelbg', 42, (x, R) => {
             for (let i = 0; i < 4; i++) {
@@ -23,7 +23,7 @@ const UI = {
             for (const d of ['M6 6Q20 3 34 8', 'M6 6Q3 20 8 34']) { curve(x, d, 3.2, INK); curve(x, d, 1.6, '#5a9a3c'); }
             for (const [u, v, r] of [[18, 5, -0.7], [26, 6, 0.8], [34, 8, 0.2], [5, 18, 2.2], [6, 26, 0.8], [8, 34, 1.4]]) leaf(x, u, v, 9, 3.6, r, '#6cb84a', 0.9);
             flower(x, 9, 9, 7.6, '#e8412e', '#ffd84a'); flower(x, 22, 7, 3.6, '#fff6e4'); flower(x, 7, 22, 3.6, '#fff6e4');
-        });
+        }, 2);
     },
     tile(scene, x, y, w, h, key) { return scene.add.tileSprite(x, y, w, h, key).setOrigin(0).setTileScale(1 / Brush.K); },
     // every scene is laid out at 1024 x 768 and shown Brush.K times larger
@@ -44,6 +44,7 @@ const UI = {
         const c = scene.add.container(x, y);
         const bg = UI.tile(scene, 0, 0, w, h, opts.stone ? 'stonebg' : 'panelbg');
         const g = UI.frame(scene, 2, 2, w - 4, h - 4);
+        if (!opts.plain) for (const d of [12, 8, 4]) c.add(scene.add.rectangle(d, d, w, h, 0x0c0618, 0.16).setOrigin(0));
         c.add([bg, g]);
         if (w >= 300 && h >= 150 && !opts.plain) for (const [fx, fy] of [[0, 0], [1, 0], [0, 1], [1, 1]]) c.add(scene.add.image(fx ? w - 1 : 1, fy ? h - 1 : 1, 'sprig').setOrigin(fx, fy).setScale(0.82).setFlip(!!fx, !!fy));
         return c;
@@ -123,7 +124,7 @@ const UI = {
             const tmp = UI.text(scene, 0, 0, text, 17, UI.TXT, { wrap: w - 50, align: 'center' });
             const th = tmp.height; tmp.destroy();
             const extra = Math.max(0, ...icons.map(ic => (String(ic.label || '').split('\n').length - 1)));
-            const iconH = icons.length ? 100 + extra * 18 : 0;
+            const boxH = 100 + extra * 20, iconH = icons.length ? boxH + 8 : 0;
             const btns = opts.buttons || [{ label: 'OK', value: true }];
             const h = (opts.title ? 44 : 22) + th + 18 + iconH + 64;
             const m = UI.modal(scene, w, h, { title: opts.title });
@@ -131,20 +132,21 @@ const UI = {
             m.add(UI.text(scene, w / 2, y, text, 17, UI.TXT, { origin: [0.5, 0], wrap: w - 50, align: 'center' }));
             y += th + 14;
             if (icons.length) {
-                const step = Math.min(110, (w - 40) / icons.length);
+                const step = Math.min(110, (w - 40) / icons.length), top = y;
                 icons.forEach((ic, i) => {
                     const ix = w / 2 + (i - (icons.length - 1) / 2) * step;
-                    const im = scene.add.image(ix, y + 34, ic.key);
+                    const im = scene.add.image(ix, top + 34, ic.key);
                     im.setScale(ic.scale || Math.min(1, 64 / Math.max(im.width, im.height)));
                     m.add(im);
-                    if (ic.label) m.add(UI.text(scene, ix, y + 72, ic.label, 14, UI.TXT, { origin: [0.5, 0], align: 'center' }));
+                    if (ic.label) m.add(UI.text(scene, ix, top + 72, ic.label, 14, UI.TXT, { origin: [0.5, 0], align: 'center' }));
                     if (opts.pick) {
-                        const z = scene.add.zone(ix - step / 2 + 4, y - 4, step - 8, 92 + extra * 18).setOrigin(0).setInteractive({ useHandCursor: true });
+                        const z = scene.add.zone(ix - step / 2 + 4, top - 4, step - 8, boxH).setOrigin(0).setInteractive({ useHandCursor: true });
                         const fr = scene.add.graphics(); m.add(fr);
-                        z.on('pointerup', () => { opts.picked = i; m.c.list.filter(o => o._pickFrame).forEach(o => o.clear()); fr.clear().lineStyle(2, 0xffe080).strokeRect(ix - step / 2 + 4, y - 4, step - 8, 92 + extra * 18); });
+                        const mark = () => fr.lineStyle(2, 0xffe080).strokeRect(ix - step / 2 + 4, top - 4, step - 8, boxH);
+                        z.on('pointerup', () => { opts.picked = i; m.c.list.filter(o => o._pickFrame).forEach(o => o.clear()); mark(); });
                         fr._pickFrame = true;
                         m.add(z);
-                        if (i === (opts.picked ?? 0)) fr.lineStyle(2, 0xffe080).strokeRect(ix - step / 2 + 4, y - 4, step - 8, 92 + extra * 18);
+                        if (i === (opts.picked ?? 0)) mark();
                     }
                 });
                 y += iconH;

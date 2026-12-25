@@ -38,8 +38,9 @@ class MenuScene extends Phaser.Scene {
     loadPrefs() { try { return JSON.parse(localStorage.getItem('heroes_prefs')) || {}; } catch (e) { return {}; } }
     savePrefs() { try { localStorage.setItem('heroes_prefs', JSON.stringify(this.opts)); } catch (e) { } }
     drawBackground() {
-        if (!this.textures.exists('menubg')) Brush.sprite(this, 'menubg', VW, VH, x => Towns.title(x));
+        if (!this.textures.exists('menubg')) Brush.sprite(this, 'menubg', VW, VH, x => Towns.title(x), 2.6, true);
         this.add.image(0, 0, 'menubg').setOrigin(0);
+        this.add.image(0, 0, Light.veil(this, 'veil_menu', VW, VH, 'rgba(255,190,110,0.14)')).setOrigin(0).setDisplaySize(VW, VH);
         UI.text(this, VW / 2, 70, 'Heroes of the Realm', 54, '#f8e0a0', { origin: 0.5, title: true, stroke: 6 });
         UI.text(this, VW / 2, 122, 'Might & Magic Conquest', 22, '#e0c080', { origin: 0.5, title: true, stroke: 4 });
     }

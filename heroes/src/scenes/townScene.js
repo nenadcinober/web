@@ -31,6 +31,8 @@ class TownScene extends Phaser.Scene {
         const t = this.t, F = FACTIONS[t.faction];
         // panorama
         this.add.image(0, 0, Towns.view(this, t.faction)).setOrigin(0);
+        // the shadows fall on the ground, behind every building
+        const shadows = this.add.container(0, 0);
         const order = ['walls', 'd7', 'hall', 'mage', 'silo', 'market', 'tavern', 'blacksmith', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6'];
         for (const id of order) {
             let bid = id, lvl = 1, up = false;
@@ -42,6 +44,7 @@ class TownScene extends Phaser.Scene {
             const [px, py] = TOWN_POS[id];
             const im = this.add.image(px, py, Towns.building(this, t.faction, id, lvl, up)).setOrigin(0.5, 1);
             if (id !== 'walls') {
+                shadows.add(new Light.Cast(this, im, 0).follow(4).box);
                 // only where the building is painted, as they stand in front of each other
                 const pic = im.frame.source.image, k = pic.width / im.width, ctx = pic.getContext('2d');
                 im.setInteractive({ useHandCursor: true, hitArea: new Phaser.Geom.Rectangle(0, 0, im.width, im.height), hitAreaCallback: (a, x, y) => a.contains(x, y) && ctx.getImageData(x * k, y * k, 1, 1).data[3] > 100 });
@@ -52,6 +55,7 @@ class TownScene extends Phaser.Scene {
                 im.on('pointerdown', (p) => { if (!p.rightButtonDown()) return; const pop = UI.popup(this, UI.at(p).x, UI.at(p).y - 60, [label, BUILDINGS[up ? 'u' + id[1] : bid].d]); this.input.once('pointerup', () => pop.destroy()); });
             }
         }
+        this.add.image(0, 0, Light.veil(this, 'veil_town', VW, 440)).setOrigin(0).setDisplaySize(VW, 440);
         // bottom panel
         UI.panel(this, 0, 440, VW, VH - 440, { plain: true });
         UI.text(this, 16, 452, t.name, 22, UI.GOLDS, { title: true });

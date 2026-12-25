@@ -10,7 +10,7 @@ const Art = {
     },
     creature: (scene, cid) => Faces.creature(scene, cid),
     hero: (scene, color, pose) => Faces.mounted(scene, color, pose),
-    portrait(scene, h) { const k = 'pt_' + h.portrait; return scene.textures.exists(k) ? k : Brush.sprite(scene, k, 58, 64, (x, w, hh) => Faces.portrait(x, h.portrait, h.cls, w, hh)); },
+    portrait(scene, h) { const k = 'pt_' + h.portrait; return scene.textures.exists(k) ? k : Brush.sprite(scene, k, 58, 64, (x, w, hh) => Faces.portrait(x, h.portrait, h.cls, w, hh), 2.4, true); },
     portraitTpl(scene, id) { return Art.portrait(scene, G.heroTpl[id]); },
     spell: Icons.spell, artifact: Icons.artifact, skill: Icons.skill,
 };

@@ -47,15 +47,20 @@ class AdventureScene extends Phaser.Scene {
             for (const k of this.textures.getTextureKeys()) if (k.startsWith('chunk_')) this.textures.remove(k);
             for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) this.chunks.push({ cx, cy, im: null });
             // decor
+            this.plants = [];
             for (const d of G.decor) {
                 const h = Land.hash(d.x, d.y, 9), key = Land.plant(this, G.terrain[Core.idx(d.x, d.y)] || T.GRASS, d.v + Math.floor(h * 24), d.w);
-                this.add.image(d.x * TS + TS / 2 + (h - 0.5) * 6, d.y * TS + TS - (d.w ? 0 : 4), key).setOrigin(0.5, Land.FOOT).setFlipX(h * 10 % 1 < 0.5).setDepth(d.y * 10 + 2);
+                const x = d.x * TS + TS / 2 + (h - 0.5) * 6, y = d.y * TS + TS - (d.w ? 0 : 4), flip = h * 10 % 1 < 0.5;
+                this.add.image(x, y, key).setOrigin(0.5, Land.FOOT).setFlipX(flip).setDepth(d.y * 10 + 2);
+                this.plants.push([this.textures.get(key).getSourceImage(), x, y, flip]);
             }
             this.pathLayer = this.add.container(0, 0).setDepth(100000);
             // the fog is one small picture, stretched over the whole map
             if (this.textures.exists('fog')) this.textures.remove('fog');
             this.fog = this.textures.createCanvas('fog', W * FOG, H * FOG);
             this.add.image(0, 0, 'fog').setOrigin(0).setScale(TS / FOG).setDepth(200000);
+            // clouds pass over the land
+            this.clouds = this.add.tileSprite(0, 0, W * TS, H * TS, Light.clouds(this)).setOrigin(0).setTileScale(3.4).setDepth(140000);
             this.hoverRect = this.add.rectangle(0, 0, TS, TS).setOrigin(0).setStrokeStyle(1, 0xffffff, 0.35).setDepth(150000);
         });
         this.drawFog();
@@ -71,7 +76,7 @@ class AdventureScene extends Phaser.Scene {
             if (!c.seen || off > 200 || (off > 0 && !ahead)) return;
             if (off > 0) ahead = false;
             // a unit larger, so that no gap shows between two parts
-            const key = Brush.sprite(this, `chunk_${c.cx}_${c.cy}`, size + 1, size + 1, g => Land.part(g, c.cx * CHUNK, c.cy * CHUNK, CHUNK));
+            const key = Brush.sprite(this, `chunk_${c.cx}_${c.cy}`, size + 1, size + 1, g => Land.part(g, c.cx * CHUNK, c.cy * CHUNK, CHUNK, this.plants));
             this.mapMode(() => { c.im = this.add.image(x, y, key).setOrigin(0).setDepth(-10); });
         });
     }
@@ -101,7 +106,7 @@ class AdventureScene extends Phaser.Scene {
             case 'chest': return { key: 'chest', dy: -2 };
             case 'campfire': return { key: 'campfire', dy: -2 };
             case 'artifact': return { key: Art.artifact(this, o.aid), dy: -4, scale: 0.6, glow: true };
-            case 'monster': return { key: Art.creature(this, o.cid), dy: 2, scale: 0.36 };
+            case 'monster': return { key: Art.creature(this, o.cid), dy: 3, scale: 0.5, foot: 6 };
             case 'site': return SMALL_SITES.includes(o.kind) ? { key: 'site_' + o.kind, dy: 2 } : { key: 'site_' + o.kind, dx: -TS / 2, dy: 4 };
         }
     }
@@ -118,8 +123,8 @@ class AdventureScene extends Phaser.Scene {
                     if (sp.glow) list.push(this.add.image(bx, by - 12, 'spark').setTint(0xffe080).setAlpha(0.7).setDepth(o.y * 10 + 3).setScale(1.2));
                     const im = this.add.image(bx, by, sp.key).setOrigin(0.5, 1).setDepth(o.y * 10 + 4).setScale(sp.scale || 1);
                     if (o.type === 'monster' && (o.x * 7 + o.y) % 2) im.setFlipX(true);
-                    list.push(im);
-                    if (sp.creature) list.push(this.add.image(bx + 18, by + 2, Art.creature(this, o.cid)).setOrigin(0.5, 1).setScale(0.26).setDepth(o.y * 10 + 5));
+                    list.push(new Light.Cast(this, im, -3).follow(sp.foot ?? 3), im);
+                    if (sp.creature) list.push(this.add.image(bx + 18, by + 2, Art.creature(this, o.cid)).setOrigin(0.5, 1).setScale(0.34).setDepth(o.y * 10 + 5));
                     if (o.type === 'site' && o.kind === 'monolith') im.setTint([0xffffff, 0xff9090, 0x90ff90, 0x9090ff, 0xffff80, 0x80ffff][(o.pair || 0) % 6]);
                     let flag = null;
                     if (sp.flag) { flag = this.add.image(bx + sp.flag[0], by + sp.flag[1], 'flag').setOrigin(0.15, 1).setDepth(o.y * 10 + 6); list.push(flag); }
@@ -135,7 +140,7 @@ class AdventureScene extends Phaser.Scene {
             for (const id in G.heroes) {
                 const h = G.heroes[id]; if (h.x < 0) continue;
                 let s = this.heroSprites[id];
-                if (!s) s = this.heroSprites[id] = this.add.image(0, 0, Art.hero(this, G.players[h.owner].color)).setOrigin(0.5, 1);
+                if (!s) { s = this.heroSprites[id] = this.add.image(0, 0, Art.hero(this, G.players[h.owner].color)).setOrigin(0.5, 1); s.cast = new Light.Cast(this, s, -2); s.once('destroy', () => s.cast.destroy()); }
                 s.setPosition(h.x * TS + TS / 2, h.y * TS + TS + 3).setDepth(h.y * 10 + 7);
                 const inTown = Core.townOfHero(h);
                 s.setAlpha(inTown ? 0.9 : 1);
@@ -147,6 +152,7 @@ class AdventureScene extends Phaser.Scene {
 
     // ---------------- side panel ----------------
     buildPanel() {
+        this.add.image(0, 0, Light.veil(this, 'veil_map', VIEW_W, VIEW_H)).setOrigin(0).setDisplaySize(VIEW_W, VIEW_H);
         UI.tile(this, VIEW_W, 0, VW - VIEW_W, VH, 'stonebg');
         UI.frame(this, VIEW_W + 3, 3, VW - VIEW_W - 6, VH - 6);
         UI.tile(this, 0, VIEW_H, VIEW_W, VH - VIEW_H, 'panelbg');
@@ -423,6 +429,8 @@ class AdventureScene extends Phaser.Scene {
     }
     update(time, dt) {
         this.paintGround();
+        this.clouds.tilePositionX = time * 0.0022; this.clouds.tilePositionY = time * 0.0007;
+        for (const id in this.heroSprites) this.heroSprites[id].cast.follow(6);
         if (UI.anyModal(this) || !this.scene.isActive()) return;
         const cam = this.cameras.main, sp = dt * 0.6;
         let mx = 0, my = 0;

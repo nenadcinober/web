@@ -151,9 +151,9 @@ const Towns = (() => {
     function building(scene, fac, id, lvl, up) {
         const key = `tb_${fac}_${id}_${lvl}_${up ? 1 : 0}`; if (scene.textures.exists(key)) return key;
         const S = STYLE[fac], c = COMMON[id];
-        return c ? Brush.sprite(scene, key, c[0], c[1], x => c[2](x, S, lvl)) : Brush.sprite(scene, key, ...(id === 'd7' ? LAIR : HOME), (x, w, h) => home(x, fac, S, +id[1], up, w, h));
+        return c ? Brush.sprite(scene, key, c[0], c[1], x => c[2](x, S, lvl), 3) : Brush.sprite(scene, key, ...(id === 'd7' ? LAIR : HOME), (x, w, h) => home(x, fac, S, +id[1], up, w, h), 3);
     }
-    const view = (scene, fac) => scene.textures.exists('tp_' + fac) ? 'tp_' + fac : Brush.sprite(scene, 'tp_' + fac, W, 440, x => panorama(x, fac));
+    const view = (scene, fac) => scene.textures.exists('tp_' + fac) ? 'tp_' + fac : Brush.sprite(scene, 'tp_' + fac, W, 440, x => panorama(x, fac), 2.4, true);
 
     // ---- the title page ----------------------------------------------------------------------------------
     function title(x) {

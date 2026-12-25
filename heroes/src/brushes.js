@@ -14,10 +14,10 @@ const Brush = (() => {
     })();
 
     // ---- brushes ----------------------------------------------------------------------------
-    function canvas(w, h, px = K) {
+    function canvas(w, h, px = K, read = false) {
         const c = document.createElement('canvas');
         c.width = Math.ceil(w * px); c.height = Math.ceil(h * px);
-        const x = c.getContext('2d');
+        const x = c.getContext('2d', { willReadFrequently: read });
         x.scale(px, px);
         x.lineCap = 'round'; x.lineJoin = 'round';
         return [c, x];
@@ -141,17 +141,19 @@ const Brush = (() => {
         if (scene.textures.exists(key)) scene.textures.remove(key);
         return scene.textures.addImage(key, c); // addCanvas would keep a second copy of the pixels
     }
-    // one picture of w x h picture pixels
-    function image(scene, key, w, h, draw) {
-        const [c, x] = canvas(w, h);
+    // one picture of w x h picture pixels; round: how wide the light turns round its edges (Light.relief)
+    function image(scene, key, w, h, draw, round = 0) {
+        const [c, x] = canvas(w, h, K, !!round);
         draw(x, w, h);
+        if (round) Light.relief(c, round);
         return register(scene, key, c);
     }
     // A picture that counts as w x h wherever it is placed or scaled, though it is painted K times finer.
     // (Phaser's canvas renderer can't do that, so there it is painted at w x h.)
-    function sprite(scene, key, w, h, draw) {
-        const px = scene.sys.renderer.type === Phaser.WEBGL ? K : 1, [c, x] = canvas(w, h, px);
+    function sprite(scene, key, w, h, draw, round = 0, full = false) {
+        const px = scene.sys.renderer.type === Phaser.WEBGL ? K : 1, [c, x] = canvas(w, h, px, !!round);
         draw(x, w, h);
+        if (round) Light.relief(c, round, px, full);
         const f = register(scene, key, c).get(), { u0, v0, u1, v1 } = f;
         f.setSize(w, h); Object.assign(f, { u0, v0, u1, v1 });
         return key;

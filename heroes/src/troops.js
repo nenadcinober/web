@@ -11,9 +11,10 @@ const Troops = (() => {
         if (!scene.textures.exists(key)) {
             const L = Figures.LOOKS[cid], [l, r, t, b] = reach(L, name), c = document.createElement('canvas');
             c.width = Math.ceil((l + r) * L.s * K); c.height = Math.ceil((t + b) * L.s * K);
-            const x = c.getContext('2d'); x.lineCap = x.lineJoin = 'round';
+            const x = c.getContext('2d', { willReadFrequently: true }); x.lineCap = x.lineJoin = 'round';
             x.scale(L.s * K, L.s * K); x.translate(l, t);
             Figures.draw(x, cid, name);
+            Light.relief(c, 3.4);
             Brush.register(scene, key, c);
         }
         return key;
@@ -24,7 +25,7 @@ const Troops = (() => {
         if (!scene.textures.exists(key)) {
             const L = Figures.LOOKS[cid], big = !!(L.beast || L.rides);
             const [a, b, k] = L.look ? L.look : L.rides ? [4, -66, 0.62] : L.beast ? [L.heads ? 24 : 20, L.box[2] > 80 ? -40 : -27, 0.62] : [3, -44, (big ? 0.7 : 0.86) / (L.headS ? 1.2 : 1)];
-            Brush.image(scene, key, w, h, x => { x.translate(w / 2, h * 0.42); x.scale(k, k); x.translate(-a, -b); Figures.draw(x, cid, 'idle0'); });
+            Brush.image(scene, key, w, h, x => { x.translate(w / 2, h * 0.42); x.scale(k, k); x.translate(-a, -b); Figures.draw(x, cid, 'idle0'); }, 2.4);
         }
         return key;
     }
@@ -50,7 +51,7 @@ const Troops = (() => {
             this.tall = Math.min(96, (L.tall || (L.rides ? 84 : L.beast ? L.box[2] * 0.62 : 62)) * L.s);
             this.shade = scene.add.image(x, y, 'shade').setDepth(8);
             this.im = scene.add.image(x, y, frame(scene, cid, 'idle0')).setScale(1 / K).setFlipX(this.home);
-            this.show('idle0');
+            this.show('idle0'); this.cast = new Light.Cast(scene, this.im, 9);
         }
         show(name) {
             const { L, im } = this, [l, r, t, b] = reach(L, name);
@@ -61,6 +62,7 @@ const Troops = (() => {
             else if (this.mode === 'walk') this.show('walk' + Math.floor(now / 48) % Poses.WALK_N);
             else if (this.mode === 'fly') this.show('fly' + Math.floor(now / 62) % Poses.FLY_N);
             const k = 1 - Math.min(0.4, this.lift / 90);
+            this.cast.follow(0, this.lift);
             this.shade.setPosition(this.im.x, this.im.y).setDisplaySize(this.wide * 2.5 * k, this.wide * 0.8 * k).setAlpha(this.mode === 'dead' ? 0.5 : k);
         }
         face(dx) { if (dx) this.im.setFlipX(dx < 0); }

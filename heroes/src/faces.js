@@ -84,24 +84,24 @@ const Faces = (() => {
     }
 
     // ---- on the map -------------------------------------------------------------------------------------
-    const HEROW = 64, HEROH = 72;
+    const HEROW = 82, HEROH = 92;
     // a hero in the colour of the player, with the flag behind the saddle
     function mounted(scene, color, pose = 'idle0') {
         const key = `hero_${color}_${pose}`; if (scene.textures.exists(key)) return key;
         const c = PLAYER_COLORS[color].css, base = LOOKS.champion, L = { ...base, mc: '#a8622e', mane: '#4a2818', c1: c, plume: c, rider: { ...base.rider, c1: c, plume: c, shield: c, cape: c, weapon: null } }, p = { ...Poses.beast(pose), t: 3 };
         return Brush.sprite(scene, key, HEROW, HEROH, x => {
-            x.translate(30, HEROH - 5); x.scale(0.52, 0.52); oval(x, 0, 0, 34, 7, 'rgba(24,40,36,0.4)', 0);
+            x.translate(38, HEROH - 6); x.scale(0.67, 0.67); oval(x, 0, 0, 34, 7, 'rgba(24,40,36,0.4)', 0);
             for (const [w, k] of [[4.6, INK], [2.6, '#e8c890']]) line(x, [[-12, -40], [-16, -122]], w, k);
             solid(x, P('M-16 -121Q-30 -128 -40 -119Q-46 -114 -54 -118L-48 -108L-54 -97Q-44 -94 -36 -99Q-28 -104 -15 -98Z'), c, 1.8, 2.6); solid(x, Brush.heartPath(-31, -110, 5), '#fff6e0', 1.1, 0.8);
             kit.ride(x, L, pose, p);
-        });
+        }, 2.4);
     }
     // a creature on a card 150 wide and 140 high, with its feet 6 above the lower edge
     const CARD = [150, 140];
     function creature(scene, cid) {
         const key = 'cr_' + cid; if (scene.textures.exists(key)) return key;
         const L = LOOKS[cid], [l, r, t] = L.box, four = L.beast || L.rides, mid = (r - l) * (four ? 0.35 : 0.1), k = Math.min(1.9, 132 / (t * (four ? 0.94 : 0.9)), four ? 156 / (l + r) : 2) * Math.min(1, 0.72 + L.s * 0.24);
-        return Brush.sprite(scene, key, ...CARD, (x, w, h) => { x.translate(w / 2 - mid * k, h - 6); x.scale(k, k); oval(x, 0, 0, (L.wide || (four ? 34 : 19)) * 0.95, 5, 'rgba(20,30,34,0.35)', 0); Figures.draw(x, cid, 'idle0'); });
+        return Brush.sprite(scene, key, ...CARD, (x, w, h) => { x.translate(w / 2 - mid * k, h - 6); x.scale(k, k); oval(x, 0, 0, (L.wide || (four ? 34 : 19)) * 0.95, 5, 'rgba(20,30,34,0.35)', 0); Figures.draw(x, cid, 'idle0'); }, 5);
     }
     return { portrait, mounted, creature };
 })();
