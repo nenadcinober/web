@@ -1,6 +1,6 @@
 'use strict';
-// The fight: Oolong against one master (or Feedle's swarm). Physics, hits and AI all run in
-// 256x192 arena units; the arena layers are drawn scaled 4x and the HUD at full resolution.
+// The fight: Dudek against one master (or Fašnik's swarm). Physics, hits and AI all run in 256x192 arena
+// units, PX pixels each. The rules go by POSES and never by the pictures, which only follow them.
 const GRAV = 480, ARENA_L = 12, ARENA_R = 244, PLAYER_HP = 9, EXTRA_LIFE = 80000;
 const POSE_KEYS = Object.keys(IDLE);
 const clonePose = p => { const o = {}; for (const k of POSE_KEYS) o[k] = [p[k][0], p[k][1]]; return o; };
@@ -37,14 +37,13 @@ class FightScene extends Phaser.Scene {
         const D = this.D = OPPONENTS[this.run.stage];
         this.diff = 1.2 + 0.2 * this.run.loop;
         this.hi = loadSave().hi;
-        this.stage = addStage(this, this.run.stage % THEMES.length);
-        this.ambient = this.stage.T.ambient;
-        this.view = canvas(this, 2);
-        this.fx = canvas(this, 3);
-        this.hud = this.add.graphics().setDepth(10);
-        this.hudArt = canvas(this, 11);
+        setupCamera(this);
+        Ui.build(this);
+        this.stage = new Scenery(this, D.place);
+        this.painter = new Sprites.Painter(this, D);
+        this.trails = this.add.graphics().setDepth(9).setScale(PX);
 
-        this.player = new Fighter(OOLONG, 64, 1, { player: true, hp: PLAYER_HP });
+        this.player = new Fighter({}, 64, 1, { player: true, hp: PLAYER_HP });
         this.enemies = [];
         this.boss = null;
         if (D.minions) {
@@ -58,22 +57,17 @@ class FightScene extends Phaser.Scene {
         this.phase = 'intro'; this.pt = 0; this.clock = 0; this.paused = false; this.leaving = false;
         this.hitstop = 0; this.slowmo = 0;
 
-        this.buildHUD();
-        this.banner = goldText(this.add.text(W / 2, 330, `STAGE ${this.run.stage + 1}`, {
-            fontFamily: PIXFONT, fontSize: '44px', color: '#ffffff', stroke: '#2a0a04', strokeThickness: 10, align: 'center',
-        }).setOrigin(0.5).setDepth(12));
-        this.sub = this.add.text(W / 2, 404, D.name, {
-            fontFamily: FONT, fontSize: '30px', color: '#ffffff', stroke: '#000000', strokeThickness: 6, align: 'center',
-        }).setOrigin(0.5).setDepth(12);
-        this.flashRect = this.add.rectangle(0, 0, W, H, 0xffffff, 0).setOrigin(0).setDepth(9);
+        this.hud = new Ui.Hud(this, D, this.run);
+        this.banner = txt(this, W / 2, 300, `${this.run.stage + 1}. BORBA`, 76, Ui.GOLD);
+        this.sub = txt(this, W / 2, 374, D.name, 34, Ui.CREAM);
+        this.flashRect = this.add.rectangle(0, 0, W, H, 0xffffff, 0).setOrigin(0).setDepth(190);
 
         this.keys = this.input.keyboard.addKeys('LEFT,RIGHT,UP,DOWN,Z,Y,X,C,SPACE,P,M,ESC');
         this.input.keyboard.on('keydown-M', () => Sound.toggleMusic());
         this.input.keyboard.on('keydown-P', () => {
             if (this.phase !== 'fight') return;
             this.paused = !this.paused;
-            this.banner.setText(this.paused ? 'PAUZA' : '').setVisible(this.paused);
-            goldText(this.banner);
+            this.banner.setText('PAUZA').setVisible(this.paused);
         });
         this.input.keyboard.on('keydown-ESC', () => { saveHi(this.run.score); this.scene.start('Title'); });
         Sound.music(true);
@@ -90,11 +84,11 @@ class FightScene extends Phaser.Scene {
         const dt = ms / 1000;
         this.clock += ms; this.pt += ms;
         for (const s of this.sparks) s.t += ms;
-        this.sparks = this.sparks.filter(s => s.t < 200);
+        this.sparks = this.expire(this.sparks, 200);
         for (const d of this.dust) d.t += ms;
-        this.dust = this.dust.filter(d => d.t < 500);
+        this.dust = this.expire(this.dust, 500);
         // A few frames of hit-stop sell the impact; everything freezes but the effects.
-        if (this.hitstop > 0) { this.hitstop -= ms; this.draw(); return; }
+        if (this.hitstop > 0) { this.hitstop -= ms; this.draw(0); return; }
 
         const fighting = this.phase === 'fight';
         if (fighting) {
@@ -105,14 +99,16 @@ class FightScene extends Phaser.Scene {
         for (const f of [this.player, ...this.enemies]) this.stepFighter(f, dt);
         if (fighting) { this.resolveHits(); this.updateProjectiles(dt); }
         this.separate();
+        for (const e of this.enemies) if (e.gone) for (const o of [e.body, e.shadow]) o.destroy();
         this.enemies = this.enemies.filter(e => !e.gone);
         this.phaseLogic();
-        this.draw();
-        this.drawHUD();
+        this.draw(ms);
+        this.hud.set({ hp: this.player.hp, max: PLAYER_HP, opp: this.oppHp, oppMax: this.D.hp, points: this.run.score, best: this.hi, lives: this.run.lives });
+        this.painter.work();
     }
 
     // ---------------------------------------------------------------------------------------------
-    // Oolong
+    // Dudek
     // ---------------------------------------------------------------------------------------------
     playerInput() {
         const p = this.player, k = this.keys, JD = Phaser.Input.Keyboard.JustDown;
@@ -164,7 +160,7 @@ class FightScene extends Phaser.Scene {
             e.think = e.ai.think * (0.6 + Math.random() * 0.8) / this.diff;
             if (this.decide(e, p, Math.abs(dx))) return;
         }
-        // Backing off is slower than closing in, so a ranged master can't kite Oolong forever.
+        // Backing off is slower than closing in, so a ranged master can't kite Dudek forever.
         e.state = e.walkDir ? 'walk' : 'idle';
         e.vx = e.walkDir * e.ai.speed * this.diff * (e.walkDir === e.face ? 1 : 0.55);
     }
@@ -230,7 +226,7 @@ class FightScene extends Phaser.Scene {
         if (this.spawnT > 0 || alive >= Math.min(5, 3 + this.run.loop) || alive >= this.swarmLeft) return;
         this.spawnT = (650 + Math.random() * 450) / this.diff;
         this.spawnSide = -this.spawnSide;
-        const look = Object.assign({}, this.D.look, { size: 0.55 });
+        const look = { size: MINI };
         this.enemies.push(new Fighter(look, this.spawnSide < 0 ? -8 : LW + 8, -this.spawnSide, { hp: 1, minion: true, tempo: 0.9 }));
     }
 
@@ -353,7 +349,7 @@ class FightScene extends Phaser.Scene {
                 const at = pts.find(q => this.inBox(q, box, 2));
                 if (!at) continue;
                 f.hitDone = true;
-                if (this.blocks(t, f, at)) { Sound.sfx('block'); this.spark(at, C.lgrey); this.hitstop = 50; }
+                if (this.blocks(t, f, at)) { Sound.sfx('block'); this.spark(at, true); this.hitstop = 50; }
                 else this.damage(t, f, f.move.dmg, at);
                 break;
             }
@@ -362,13 +358,13 @@ class FightScene extends Phaser.Scene {
                 if (q.dead || !pts.some(p => Math.abs(p[0] - q.x) < 6 && Math.abs(p[1] - q.y) < 6)) continue;
                 q.dead = true;
                 Sound.sfx('block');
-                this.spark([q.x, q.y], C.lgrey);
+                this.spark([q.x, q.y], true);
                 this.addScore(50, [q.x, q.y]);
             }
         }
     }
 
-    // Club's shield stops anything above the knees that comes from the front while he is not swinging.
+    // The cooper's shield stops anything above the knees that comes from the front while he is not swinging.
     blocks(t, f, at) {
         return t.look.shield && !t.move && t.state !== 'crouch' && Math.sign(f.x - t.x) === t.face && at[1] < GROUND - t.h - 20;
     }
@@ -378,7 +374,7 @@ class FightScene extends Phaser.Scene {
         const dir = f ? (Math.sign(t.x - f.x) || -t.face) : -t.face;
         t.vx = dir * 70;
         if (t.air) t.vy = Math.min(t.vy, 0);
-        this.spark(at, C.white);
+        this.spark(at);
         this.hitstop = dmg > 1 ? 90 : 60;
         if (dmg > 1) this.cameras.main.shake(120, 0.008);
         Sound.sfx(dmg > 1 ? 'hit' : 'punch');
@@ -393,7 +389,7 @@ class FightScene extends Phaser.Scene {
 
     throwProjectile(f, kind) {
         const y = GROUND - (kind === 'high' ? 50 : 6);
-        this.projectiles.push({ x: f.x + f.face * 16 * f.size, y, base: y, vx: f.face * 130 * Math.sqrt(this.diff), t: 0, fan: f.look.weapon === 'fan' });
+        this.projectiles.push({ x: f.x + f.face * 16 * f.size, y, base: y, vx: f.face * 130 * Math.sqrt(this.diff), t: 0, wavy: f.look.weapon === 'peruska', view: this.add.image(0, 0, 'baceno-' + f.look.weapon).setScale(1 / K).setDepth(120) });
         Sound.sfx('throw');
     }
 
@@ -401,13 +397,14 @@ class FightScene extends Phaser.Scene {
         const p = this.player;
         for (const q of this.projectiles) {
             q.t += dt; q.x += q.vx * dt;
-            if (q.fan) q.y = q.base + Math.sin(q.t * 12) * 3;
+            if (q.wavy) q.y = q.base + Math.sin(q.t * 12) * 3;
             if (q.x < -10 || q.x > LW + 10) q.dead = true;
             if (!q.dead && p.state !== 'down' && p.state !== 'hit' && this.inBox([q.x, q.y], this.hurtbox(p), 2)) {
                 q.dead = true;
                 this.damage(p, null, 1, [q.x, q.y]);
             }
         }
+        for (const q of this.projectiles) if (q.dead) q.view.destroy();
         this.projectiles = this.projectiles.filter(q => !q.dead);
     }
 
@@ -425,28 +422,34 @@ class FightScene extends Phaser.Scene {
         }
     }
 
-    spark(at, c) { this.sparks.push({ x: at[0], y: at[1], t: 0, c, rot: Math.random() }); }
+    // Sparks and dust carry their own picture, which goes when their time is up.
+    spark(at, blocked) {
+        const view = this.add.image(at[0] * PX, at[1] * PX, blocked ? 'obrana' : 'udarac', blocked ? undefined : 0).setScale(1 / K).setDepth(150).setRotation(Math.random() * 6);
+        this.sparks.push({ t: 0, view, blocked });
+    }
 
     puff(x, n) {
-        const c = darken(this.stage.T.floor[0], 0.1);
-        for (let i = 0; i < n; i++) this.dust.push({ x: x + (Math.random() - 0.5) * 12, y: GROUND + 1, t: Math.random() * 100, c });
+        for (let i = 0; i < n; i++) {
+            const dir = Math.random() - 0.5, view = this.add.image((x + dir * 12) * PX, FLOOR + 6, 'prasina').setScale(0.1 / K).setDepth(110).setTint(this.stage.dust).setOrigin(0.5, 0.8);
+            this.dust.push({ t: Math.random() * 100, view, dir });
+        }
     }
+
+    expire(list, life) { return list.filter(o => o.t < life || void o.view.destroy()); }
 
     addScore(n, at) {
         const before = this.run.score;
         this.run.score += n;
-        this.popup(String(n), at, '#ffffff');
+        this.popup(String(n), at, Ui.CREAM);
         if (Math.floor(before / EXTRA_LIFE) < Math.floor(this.run.score / EXTRA_LIFE)) {
             this.run.lives++;
             Sound.sfx('life');
-            this.popup('1UP!', [this.player.x, GROUND - 70], '#a0ff90');
+            this.popup('ŽIVOT!', [this.player.x, GROUND - 70], '#a0ff90');
         }
     }
 
     popup(text, at, color) {
-        const t = this.add.text(at[0] * PX, at[1] * PX - 10, text, {
-            fontFamily: PIXFONT, fontSize: '16px', color, stroke: '#000000', strokeThickness: 5,
-        }).setOrigin(0.5).setDepth(12);
+        const t = txt(this, at[0] * PX, at[1] * PX - 10, text, 22, color);
         this.tweens.add({ targets: t, y: t.y - 60, alpha: 0, duration: 800, ease: 'Cubic.easeOut', onComplete: () => t.destroy() });
     }
 
@@ -462,21 +465,22 @@ class FightScene extends Phaser.Scene {
         this.flashRect.setAlpha(0.7);
         this.tweens.add({ targets: this.flashRect, alpha: 0, duration: 350 });
         this.cameras.main.shake(250, 0.012);
+        for (const q of this.projectiles) q.view.destroy();
         this.projectiles = [];
         for (const f of [this.player, ...this.enemies]) {
             if (f !== loser && !f.air && ['walk', 'crouch'].includes(f.state)) { f.state = 'idle'; f.vx = 0; }
         }
-        if (this.playerWon) { goldText(this.banner.setText('POBJEDA!').setVisible(true)); this.sub.setText(''); }
+        if (this.playerWon) { this.banner.setText('POBJEDA!').setVisible(true); this.sub.setText(''); }
         else {
             const left = this.run.lives - 1;
-            goldText(this.banner.setText('K.O.').setVisible(true));
-            this.sub.setText(left > 0 ? `Oolong je pao! Još ${left} ${left === 1 ? 'život' : 'života'}.` : 'Oolong je pao...');
+            this.banner.setText('K.O.').setVisible(true);
+            this.sub.setText(left > 0 ? `Dudek je pao! Još ${left} ${left === 1 ? 'život' : 'života'}.` : 'Dudek je pao...');
         }
     }
 
     phaseLogic() {
         if (this.phase === 'intro') {
-            if (this.pt > 800 && this.banner.text !== 'BORBA!') { goldText(this.banner.setText('BORBA!')); this.sub.setText(''); }
+            if (this.pt > 800 && this.banner.text !== 'BORBA!') { this.banner.setText('BORBA!'); this.sub.setText(''); }
             if (this.pt > 1500) { this.phase = 'fight'; this.banner.setVisible(false); }
         } else if (this.phase === 'ko') {
             const winners = this.playerWon ? [this.player] : this.enemies.filter(e => e.state !== 'down');
@@ -523,82 +527,30 @@ class FightScene extends Phaser.Scene {
     // ---------------------------------------------------------------------------------------------
     // Drawing
     // ---------------------------------------------------------------------------------------------
-    draw() {
-        const g = this.view.g, fx = this.fx.g;
-        g.clear(); fx.clear();
-        const all = [...this.enemies, this.player];
-        for (const f of all) {
-            const k = Math.max(0.35, 1 - f.h / 60), w = 20 * f.size * k;
-            for (let i = 0; i < 3; i++) { g.fillStyle(0x000000, 0.13 * k); g.fillEllipse(f.x, GROUND + 0.5, w * (1 - i * 0.22), 4.6 * (1 - i * 0.22)); }
-        }
-        for (const d of this.dust) drawDust(g, d);
-        for (const f of all) {
-            if (f.trail.length > 1) {
-                for (let i = 1; i < f.trail.length; i++) {
-                    const k = i / f.trail.length, a = f.trail[i - 1], b = f.trail[i];
-                    g.lineStyle((0.8 + 3 * k) * f.size, 0xffffff, 0.35 * k);
-                    g.lineBetween(a[0], a[1], b[0], b[1]);
-                }
+    draw(ms) {
+        const g = this.trails, all = [...this.enemies, this.player];
+        g.clear();
+        all.forEach((f, i) => {
+            if (!f.body) this.dress(f);
+            const k = Math.max(0.35, 1 - f.h / 60), lying = f.state === 'down' && !f.air;
+            f.shadow.setPosition(f.x * PX, FLOOR + 3).setScale(f.size * k * (lying ? 1.5 : 1) / K, f.size * k / K).setAlpha(k);
+            f.body.setPosition(f.x * PX, FLOOR - f.h * PX).setFlipX(f.face < 0).setDepth(10 + i);
+            Sprites.show(f.body, f.motion.pick(f, ms));
+            if (f.flash > 0 && ((this.clock / 45) | 0) % 2 === 0) f.body.setTintFill(0xffffff); else f.body.setTint(this.stage.light);
+            for (let j = 1; j < f.trail.length; j++) {
+                const q = j / f.trail.length, a = f.trail[j - 1], b = f.trail[j];
+                g.lineStyle((0.8 + 3 * q) * f.size, 0xfffae0, 0.4 * q); g.lineBetween(a[0], a[1], b[0], b[1]);
             }
-            const tint = f.flash > 0 && ((this.clock / 45) | 0) % 2 === 0 ? 0xffffff : undefined;
-            const active = !!(f.move && f.phase !== 'wind' && f.move.strike === 'weapon');
-            drawFighter(g, f.look, f.pose, f.x, GROUND - f.h, f.face, { tint, active, t: this.clock, ambient: this.ambient, ko: f.state === 'down' });
-        }
-        for (const q of this.projectiles) drawProjectile(g, q, this.clock);
-        for (const s of this.sparks) drawSpark(fx, s);
+        });
+        for (const q of this.projectiles) q.view.setPosition(q.x * PX, q.y * PX).setRotation(q.wavy ? Math.atan2(Math.cos(q.t * 12) * 36, q.vx) : q.t * 9 * Math.sign(q.vx));
+        for (const d of this.dust) { const k = d.t / 500; d.view.setScale((0.35 + k * 0.6) / K).setAlpha((1 - k) * 0.85).setPosition(d.view.x + d.dir, FLOOR + 6 - k * 16); }
+        for (const s of this.sparks) { const k = s.t / 200; if (s.blocked) s.view.setScale((0.6 + k * 0.6) / K).setAlpha(1 - k * k); else s.view.setFrame(Math.min(2, Math.floor(k * 3))); }
     }
 
-    buildHUD() {
-        const D = this.D, T = (x, y, s, size, col) => this.add.text(x, y, s, { fontFamily: PIXFONT, fontSize: size + 'px', color: col, stroke: '#000000', strokeThickness: 4 }).setDepth(12);
-        T(118, 12, 'OOLONG', 16, '#ffffff');
-        T(W - 118, 12, D.name, 16, '#ffffff').setOrigin(1, 0);
-        this.tScore = goldText(T(W / 2, 14, '000000', 22, '#ffffff').setOrigin(0.5, 0));
-        this.tHi = T(W / 2, 48, '', 12, '#c8b890').setOrigin(0.5, 0);
-        T(W / 2, 74, `STAGE ${this.run.stage + 1}/${OPPONENTS.length}` + (this.run.loop ? `  KRUG ${this.run.loop + 1}` : ''), 11, '#a09080').setOrigin(0.5, 0);
-        this.add.text(W - 118, 78, D.arms, { fontFamily: FONT, fontSize: '18px', color: '#8fd8d0', stroke: '#000000', strokeThickness: 4 }).setOrigin(1, 0).setDepth(12);
-
-        // Panel and portrait frames, drawn once.
-        const h = this.add.graphics().setDepth(9.5);
-        h.fillGradientStyle(0x2a140a, 0x2a140a, 0x0c0604, 0x0c0604, 0.92, 0.92, 0.92, 0.92);
-        h.fillRect(0, 0, W, 112);
-        h.fillStyle(0xe0b040); h.fillRect(0, 112, W, 3);
-        h.fillStyle(0x6a3a10); h.fillRect(0, 115, W, 2);
-        // Portraits: gold rings on the panel, heads clipped to the inner circle.
-        const a = this.hudArt.g, mask = this.make.graphics({ add: false });
-        for (const [cx, look, f] of [[14, OOLONG, 1], [LW - 14, D.look, -1]]) {
-            h.fillStyle(0xe0b040); h.fillCircle(cx * PX, 56, 46);
-            h.fillStyle(0x6a3a10); h.fillCircle(cx * PX, 56, 42);
-            mask.fillCircle(cx * PX, 56, 40);
-            a.fillStyle(0xf0d8a8); a.fillRect(cx - 10, 4, 20, 20);
-            a.fillStyle(0x5a8ad0); a.fillRect(cx - 10, 4, 20, 8);
-            const pen = makePen(a, 1.55, {});
-            drawHead(pen, Object.assign({}, look, { size: 1 }), cx - f * 0.6, 15.6, 1.55, f, 0);
-        }
-        a.setMask(mask.createGeometryMask());
-    }
-
-    drawHUD() {
-        const h = this.hud;
-        h.clear();
-        const bar = (x0, n, max, c0, c1, right) => {
-            const sw = Math.floor(Math.min(34, 330 / max));
-            for (let i = 0; i < max; i++) {
-                const x = right ? x0 - (i + 1) * sw + 4 : x0 + i * sw, on = i < n;
-                h.fillStyle(0x000000, 0.6); h.fillRoundedRect(x - 2, 38, sw, 28, 5);
-                if (on) { h.fillGradientStyle(c0, c0, c1, c1); h.fillRect(x, 40, sw - 4, 24); h.fillStyle(0xffffff, 0.35); h.fillRect(x + 2, 42, sw - 8, 5); }
-                else { h.fillStyle(0x2a1a14); h.fillRect(x, 40, sw - 4, 24); }
-            }
-        };
-        bar(118, this.player.hp, PLAYER_HP, 0xfff080, 0xd88a10, false);
-        bar(W - 118, this.oppHp, this.D.hp, 0xff9a8a, 0xa81c24, true);
-        for (let i = 0; i < Math.min(this.run.lives, 8); i++) {
-            const x = 128 + i * 22, y = 88;
-            h.fillStyle(0x1a1410); h.fillCircle(x, y, 8);
-            h.fillStyle(SKIN); h.fillCircle(x + 1, y + 1, 6.5);
-            h.fillStyle(0x1a1410); h.fillRect(x - 7, y - 7, 14, 5);
-            h.fillStyle(C.red); h.fillRect(x - 7, y - 3, 14, 2.5);
-        }
-        this.tScore.setText(pad6(this.run.score));
-        this.tHi.setText('HI ' + pad6(Math.max(this.hi, this.run.score)));
+    // the picture of a fighter, his shadow, and what chooses the picture
+    dress(f) {
+        f.shadow = this.add.image(0, 0, 'mrlja').setDepth(8);
+        f.body = Sprites.person(this, 0, 0, f.isPlayer ? 'dudek' : this.D.id, 'idle:0', f.size);
+        f.motion = new Motion();
     }
 }

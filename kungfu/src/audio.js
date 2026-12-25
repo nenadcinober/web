@@ -106,7 +106,6 @@ const Sound = (() => {
             noise(t, 0.2, 0.3, 300, 'lowpass', sfxBus);
         },
         select: t => { voice(pulse25, 880, t, 0.06, 0.15, sfxBus); voice(pulse25, 1320, t + 0.06, 0.08, 0.15, sfxBus); },
-        type: t => noise(t, 0.02, 0.12, 4000, 'highpass', sfxBus),
         tick: t => voice('square', 1760, t, 0.03, 0.08, sfxBus),
         win: t => [69, 72, 74, 76, 79, 81].forEach((m, i) => voice(pulse25, mtof(m + 12), t + i * 0.09, 0.2, 0.15, sfxBus)),
         lose: t => [74, 72, 69, 67, 65, 62].forEach((m, i) => voice(pulse25, mtof(m), t + i * 0.14, 0.25, 0.15, sfxBus)),

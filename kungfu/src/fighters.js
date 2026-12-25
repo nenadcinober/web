@@ -1,5 +1,5 @@
 'use strict';
-// Every move, Oolong's and the opponents'. Timings are in ms; opponents' windups are stretched
+// Every move, Dudek's and the opponents'. Timings are in ms; opponents' windups are stretched
 // (see startMove) so each attack has a readable tell. `strike` names the joints (or the weapon)
 // that hit in the active phase. A `high` attack misses a crouching target and a `low` one a
 // jumping target, which is also what the AI reads when it decides how to dodge. `air` moves stay
@@ -25,85 +25,101 @@ const MOVES = {
     smash: { pose: 'smash', windPose: 'swing', wind: 320, act: 140, rec: 380, strike: 'weapon', dmg: 3 },
 };
 
-const OOLONG = { gi: C.white, pants: C.white, belt: C.red, hairStyle: 'top', band: C.red, shoes: 0x1a1410, wraps: 0x2a2a30, wrist: 0x2a2a30 };
+const PLAYER_MOVES = ['punch', 'kick', 'highkick', 'lowpunch', 'sweep', 'flykick', 'flypunch'];
+
+// How tall Fašnik's little ones are.
+const MINI = 0.55;
 
 // ai.moves: [move, weight, min distance, max distance]. tempo stretches windups and recoveries.
+// `look` is what the rules need to know: size, a fat hurtbox, a shield, and the weapon, which sets the reach.
+// How somebody is painted is in LOOKS (figures.js) under the same id.
 const OPPONENTS = [
     {
-        id: 'buchu', name: 'BUCHU', hp: 10, tempo: 1.25, arms: 'trbuh tvrd kao kamen',
-        look: { bare: true, gi: SKIN, pants: C.cyan, belt: C.red, hairStyle: 'bald', mustache: 0x1a1410, shoes: C.brown, size: 1.18, fat: true },
-        taunt: 'Moj trbuh je tvrđi od zidina Shaolina!',
-        tip: 'Kad Buchu poleti trbuhom naprijed, čučni (↓) — preletjet će te. Udari ga dok se diže.',
+        id: 'trbuh', name: 'Mišo Trbuh', hp: 10, tempo: 1.25,
+        place: 'novigrad', village: 'Novigrad Podravski', arms: 'trbuh tvrd kao bačva',
+        look: { size: 1.18, fat: true },
+        taunt: 'Ovaj su trbuh gradile tri generacije gostioničara!',
+        tip: 'Kad Mišo poleti trbuhom naprijed, čučni (↓) i preletjet će te. Udari ga dok se diže.',
         ai: { speed: 38, think: 320, aggr: 0.70, dodge: 0.20, range: 44, moves: [['slap', 3, 0, 32], ['leap', 2, 46, 120]] },
     },
     {
-        id: 'star', name: 'STAR', hp: 10, tempo: 1.05, arms: 'šuriken zvijezde',
-        look: { gi: C.purple, pants: C.purple, sleeve: C.purple, belt: C.yellow, hairStyle: 'pony', shoes: C.black, weapon: 'star', slim: true },
-        taunt: 'Moje zvijezde lete brže od tvojih nogu.',
-        tip: 'Visoke zvijezde preskoči čučnjem, niske skokom (↑). Udarac nogom razbija zvijezdu u letu.',
+        id: 'kata', name: 'Kata Licitarka', she: true, hp: 10, tempo: 1.05,
+        place: 'koprivnica', village: 'Koprivnica', arms: 'licitarska srca',
+        look: { weapon: 'srce' },
+        taunt: 'Moja srca su slatka, ali tvrda kao kamen.',
+        tip: 'Visoka srca prođi čučnjem, niska skokom (↑). Udarac nogom razbija srce u letu.',
         ai: { speed: 55, think: 260, aggr: 0.75, dodge: 0.35, range: 72, moves: [['throwHigh', 3, 50, 220], ['throwLow', 3, 50, 220], ['kick', 2, 0, 34], ['punch', 1, 0, 30]] },
     },
     {
-        id: 'nuncha', name: 'NUNCHA', hp: 11, tempo: 1, arms: 'nunčake',
-        look: { gi: C.yellow, pants: C.dgrey, belt: C.black, hairStyle: 'topknot', shoes: C.black, weapon: 'nunchaku' },
-        taunt: 'Dva štapa, jedan lanac — a ti samo dvije ruke.',
-        tip: 'Nunčake dosežu dalje od šake. Uđi mu pod udarac niskim udarcem (↓ + Z).',
+        id: 'franc', name: 'Franc Mlatac', hp: 11, tempo: 1,
+        place: 'peteranec', village: 'Peteranec', arms: 'cijep za mlaćenje',
+        look: { weapon: 'cijep' },
+        taunt: 'Dva drva i jedan remen, a ti samo dvije ruke.',
+        tip: 'Cijep doseže dalje od šake. Uđi mu pod udarac niskim udarcem (↓ + Z).',
         ai: { speed: 55, think: 240, aggr: 0.75, dodge: 0.40, range: 36, moves: [['wHigh', 3, 0, 46], ['wLow', 2, 0, 44], ['kick', 1, 0, 34]] },
     },
     {
-        id: 'pole', name: 'POLE', hp: 12, tempo: 1.1, arms: 'dugi bambusov štap',
-        look: { gi: C.orange, pants: C.orange, belt: C.brown, hairStyle: 'bald', beard: 0xe8e8e8, brows: 0xe8e8e8, shoes: C.brown, size: 1.05, weapon: 'pole' },
-        taunt: 'Štap ti dohvati dušu prije nego mi dohvatiš bradu.',
-        tip: 'Štap je dug: ne stoj na pola puta. Skoči mu iza leđa letećim udarcem (↑ pa X).',
+        id: 'skelar', name: 'Dida Skelar', hp: 12, tempo: 1.1,
+        place: 'legrad', village: 'Legrad na Dravi', arms: 'duga skelarska motka',
+        look: { size: 1.05, weapon: 'motka' },
+        taunt: 'Motka će te dohvatiti prije nego ti dohvatiš moju bradu.',
+        tip: 'Motka je duga: ne stoj na pola puta. Skoči mu iza leđa letećim udarcem (↑ pa X).',
         ai: { speed: 45, think: 260, aggr: 0.75, dodge: 0.40, range: 48, moves: [['wHigh', 3, 0, 58], ['wLow', 3, 0, 56], ['jumpkick', 1, 50, 100]] },
     },
     {
-        id: 'feedle', name: 'FEEDLE', hp: 12, tempo: 1, arms: 'vojska malih Feedlea', minions: true,
-        look: { gi: C.green, pants: C.green, belt: C.yellow, hairStyle: 'top', hair: C.brown, shoes: C.brown },
+        id: 'fasnik', name: 'Fašnik', hp: 12, tempo: 1, minions: true,
+        place: 'molve', village: 'Molve', arms: 'vojska malih fašnika',
+        look: {},
         taunt: 'Nas je puno, a ti si sam!',
-        tip: 'Mali Feedleovi su niski — ruka iznad glave ih promaši. Udaraj nogom ili čučeći.',
+        tip: 'Mali fašniki su niski i visoka ruka ih promaši. Udaraj nogom ili iz čučnja.',
         ai: null,
     },
     {
-        id: 'chain', name: 'CHAIN', hp: 12, tempo: 1.25, arms: 'željezni lanac',
-        look: { gi: C.dgrey, pants: C.red, sleeve: C.dgrey, belt: C.black, hairStyle: 'long', shoes: C.black, size: 1.12, weapon: 'chain' },
-        taunt: 'Lanac ne zna za milost.',
-        tip: 'Lanac je spor ali dug. Pričekaj da zamahne pa uskoči blizu prije nego ga povuče natrag.',
+        id: 'kovac', name: 'Kovač Blaž', hp: 12, tempo: 1.25,
+        place: 'virje', village: 'Virje', arms: 'lanac s potkovom',
+        look: { size: 1.12, weapon: 'lanac' },
+        taunt: 'Potkova nosi sreću. Meni, ne tebi.',
+        tip: 'Lanac je spor, ali dug. Pričekaj da zamahne pa uskoči blizu prije nego ga povuče natrag.',
         ai: { speed: 38, think: 300, aggr: 0.75, dodge: 0.30, range: 56, moves: [['wHigh', 3, 20, 68], ['wLow', 3, 20, 66], ['kick', 1, 0, 34]] },
     },
     {
-        id: 'club', name: 'CLUB', hp: 13, tempo: 1.4, arms: 'batina i štit',
-        look: { gi: C.brown, pants: C.brown, belt: C.orange, hairStyle: 'bald', band: C.yellow, shoes: C.black, size: 1.2, weapon: 'club', shield: true },
-        taunt: 'Moj štit je vidio stotinu šaka. Sve su se slomile.',
-        tip: 'Štit hvata udarce u glavu i trbuh. Gađaj noge (↓ + X) ili ga udari dok zamahuje.',
+        id: 'pintar', name: 'Mato Pintar', hp: 13, tempo: 1.4,
+        place: 'kalnik', village: 'Kalničko gorje', arms: 'bat i dno od bačve',
+        look: { size: 1.2, weapon: 'bat', shield: true },
+        taunt: 'Moje bačve ne puštaju. Ni vino, ni šake.',
+        tip: 'Dno bačve hvata udarce u glavu i trbuh. Gađaj noge (↓ + X) ili ga udari dok zamahuje.',
         ai: { speed: 35, think: 320, aggr: 0.65, dodge: 0.20, range: 32, moves: [['smash', 3, 0, 46], ['kick', 1, 0, 36]] },
     },
     {
-        id: 'fan', name: 'FAN', hp: 13, tempo: 0.95, arms: 'čelične lepeze',
-        look: { gi: C.lred, pants: C.lred, sleeve: C.lred, belt: C.white, hairStyle: 'long', shoes: C.black, weapon: 'fan', slim: true },
-        taunt: 'Moja lepeza reže vjetar — i tebe.',
-        tip: 'Lepeze lete u valovima. Fan je brza, ali ne podnosi niske udarce.',
+        id: 'mara', name: 'Mara Guščarica', she: true, hp: 13, tempo: 0.95,
+        place: 'gotalovo', village: 'Gotalovo', arms: 'guščje peruške',
+        look: { weapon: 'peruska' },
+        taunt: 'S guskama sam izašla na kraj. Budem i s tobom.',
+        tip: 'Peruške lete u valovima. Mara je brza, ali ne podnosi niske udarce.',
         ai: { speed: 65, think: 220, aggr: 0.80, dodge: 0.50, range: 66, moves: [['throwHigh', 2, 46, 220], ['throwLow', 2, 46, 220], ['jumpkick', 2, 40, 90], ['kick', 2, 0, 34]] },
     },
     {
-        id: 'sword', name: 'SWORD', hp: 14, tempo: 0.95, arms: 'zakrivljeni mač',
-        look: { gi: C.blue, pants: C.dgrey, sleeve: C.blue, belt: C.white, hairStyle: 'topknot', mustache: 0x1a1410, shoes: C.black, weapon: 'sword' },
-        taunt: 'Moj mač je oštriji od tvog jezika.',
-        tip: 'Sword skače s mačem iznad glave. Kad sleti, udari ga letećim udarcem.',
+        id: 'kosac', name: 'Ivek Kosac', hp: 14, tempo: 0.95,
+        place: 'hlebine', village: 'Hlebine', arms: 'oštrica od kose',
+        look: { weapon: 'kosa' },
+        taunt: 'Do podne pokosim jutro. Tebe prije doručka.',
+        tip: 'Ivek skače s kosom ispred sebe. Kad sleti, udari ga letećim udarcem.',
         ai: { speed: 55, think: 220, aggr: 0.80, dodge: 0.45, range: 42, moves: [['wHigh', 3, 0, 50], ['wLow', 2, 0, 48], ['jumpslash', 1, 44, 90]] },
     },
     {
-        id: 'tonfa', name: 'TONFA', hp: 14, tempo: 0.85, arms: 'dvije tonfe',
-        look: { gi: C.lgreen, pants: C.green, belt: C.black, hairStyle: 'top', shoes: C.black, weapon: 'tonfa' },
-        taunt: 'Brz sam kao munja. Nećeš ni vidjeti odakle je došlo.',
-        tip: 'Tonfa je najbrži do sada. Ne mlati naslijepo — čekaj da promaši pa kontriraj.',
+        id: 'slava', name: 'Kuharica Slava', she: true, hp: 14, tempo: 0.85,
+        place: 'drnje', village: 'Drnje', arms: 'dva valjka za tijesto',
+        look: { weapon: 'valjak' },
+        taunt: 'Razvaljala sam ja i tvrđe tijesto od tebe.',
+        tip: 'Slava je najbrža do sada. Ne mlati naslijepo: čekaj da promaši pa uzvrati.',
         ai: { speed: 70, think: 180, aggr: 0.85, dodge: 0.55, range: 30, moves: [['wHigh', 3, 0, 38], ['wLow', 2, 0, 36], ['kick', 2, 0, 34], ['highkick', 1, 0, 32]] },
     },
     {
-        id: 'blues', name: 'BLUES', hp: 16, tempo: 0.8, arms: 'isti kung-fu kao ti',
-        look: { gi: C.lblue, pants: C.blue, belt: C.black, hairStyle: 'top', band: C.lblue, shoes: C.black },
-        taunt: 'Ja sam ti sjena, Oolong. Znam svaki tvoj potez.',
-        tip: 'Blues zna sve tvoje udarce i izmiče im. Miješaj visoke, niske i leteće.',
+        id: 'crni', name: 'Crni Dudek', hp: 16, tempo: 0.8,
+        place: 'djurdjevac', village: 'Đurđevac, Stari grad', arms: 'sve što i ti znaš',
+        look: {},
+        taunt: 'Ja sam ti sjena, Dudek. Znam svaki tvoj potez.',
+        tip: 'Crni Dudek zna sve tvoje udarce i izmiče im. Miješaj visoke, niske i leteće.',
         ai: { speed: 75, think: 160, aggr: 0.85, dodge: 0.65, range: 32, moves: [['punch', 2, 0, 30], ['kick', 2, 0, 36], ['highkick', 2, 0, 32], ['sweep', 2, 0, 34], ['lowpunch', 1, 0, 30], ['jumpkick', 2, 40, 90]] },
     },
 ];
