@@ -1,8 +1,8 @@
 'use strict';
 
-// Menu scene, the HUD scene that sits on top of the game, and the shared button helper.
+// Menu scene, the HUD scene that sits on top of the game, and the painted boards and buttons of both.
+// Their cameras zoom by K, so everything here is in units of 1024 x 768.
 
-const hex = s => parseInt(s.slice(1), 16);
 const SAVE_KEY = 'obrana-gruntovca-save';
 
 function loadSave() {
@@ -18,140 +18,129 @@ function fmtTime(sec) {
 
 function setT(obj, s) { if (obj.text !== s) obj.setText(s); }
 
-function makeButton(scene, x, y, w, h, label, onClick, o = {}) {
-  const ct = scene.add.container(x, y);
-  const g = scene.add.graphics();
-  const txt = scene.add.text(0, o.textY || 0, label, {
-    fontFamily: FONT, fontSize: o.size || '16px', color: '#2b1a0e', fontStyle: 'bold', align: 'center',
-  }).setOrigin(0.5);
-  const zone = scene.add.zone(0, 0, w, h).setInteractive({ useHandCursor: true });
-  ct.add([g, txt, zone]);
-  const b = { ct, g, txt, zone, enabled: true, active: false, hover: false, w, h };
-  b.draw = () => {
-    g.clear();
-    const base = b.active ? (o.activeFill || '#f2c21c') : (o.fill || '#f6ecd0');
-    let col = hex(base);
-    if (b.hover && b.enabled) col = Phaser.Display.Color.IntegerToColor(col).lighten(8).color;
-    g.fillStyle(0x000000, 0.25); g.fillRoundedRect(-w / 2 + 2, -h / 2 + 3, w, h, 8);
-    g.fillStyle(col, b.enabled ? 1 : 0.55); g.fillRoundedRect(-w / 2, -h / 2, w, h, 8);
-    g.lineStyle(2, b.enabled ? 0x2b1a0e : 0x8a7a6a, 1); g.strokeRoundedRect(-w / 2, -h / 2, w, h, 8);
-    if (o.stitch !== false && h >= 30) {
-      g.lineStyle(1, 0xc8262e, b.enabled ? 0.8 : 0.3);
-      for (let i = -w / 2 + 8; i < w / 2 - 8; i += 6) g.lineBetween(i, h / 2 - 5, i + 3, h / 2 - 5);
+// The painted parts of the interface, each made once for a size and a colour.
+const Ui = (() => {
+  const { INK, rng, shade, grad, boxPath, solid, line, curve } = Brush;
+  const RED = '#b8222a', GOLD = '#ffce38', CREAM = '#fff3d2';
+
+  function tex(scene, key, w, h, draw) { if (!scene.textures.exists(key)) Brush.image(scene, key, w, h, draw); return key; }
+
+  // a row of folk crosses and diamonds, red on white linen
+  function stitches(x, a, b, len) {
+    for (let i = 0; i * 14 < len - 6; i++) {
+      const u = a + 7 + i * 14;
+      if (i % 2) for (const [p, q] of [[-3, -3], [3, -3], [0, 0], [-3, 3], [3, 3]]) { x.fillStyle = '#c8262e'; x.fillRect(u + p - 1.4, b + q - 1.4, 2.8, 2.8); }
+      else { x.fillStyle = '#2a1a24'; for (const [p, q] of [[0, -4], [-3, -1], [3, -1], [0, 2]]) x.fillRect(u + p - 1.4, b + q - 0.4, 2.8, 2.8); }
     }
-    txt.setAlpha(b.enabled ? 1 : 0.5);
+  }
+  function wood(x, w, h, seed, cols = ['#c8864a', '#a8622e']) {
+    x.fillStyle = grad(x, 0, 0, 0, h, ...cols); x.fillRect(0, 0, w, h);
+    const R = rng(seed);
+    for (let i = 0; i < w * h / 900; i++) { const a = R() * w, b = R() * h, l = 20 + R() * 60; curve(x, `M${a} ${b}q${l / 2} ${R() * 3 - 1.5} ${l} 0`, 0.9, i % 2 ? 'rgba(80,36,12,0.4)' : 'rgba(255,214,150,0.35)'); }
+  }
+
+  function button(scene, w, h, fill, state, plain) {
+    return tex(scene, `gumb/${w}x${h}${fill}${state}${plain ? 'p' : ''}`, w + 8, h + 9, x => {
+      const lit = state === 'hover' ? shade(fill, 1.08) : state === 'off' ? '#d8ccb4' : fill, r = Math.min(10, h / 3);
+      x.fillStyle = 'rgba(40,18,10,0.4)'; x.fill(boxPath(5, 6.5, w, h, r));
+      solid(x, boxPath(3, 3, w, h, r), grad(x, 0, 3, 0, h + 3, shade(lit, 1.08), lit, shade(lit, 0.86)), state === 'off' ? 1.4 : 1.8, 2, 0.2, 0.5);
+      if (h >= 34 && !plain) { x.lineWidth = 1; x.strokeStyle = state === 'off' ? 'rgba(120,90,70,0.3)' : 'rgba(184,34,42,0.6)'; x.setLineDash([4, 3]); x.stroke(boxPath(7.5, 7.5, w - 9, h - 9, r - 3)); x.setLineDash([]); }
+    });
+  }
+  const board = (scene, w, h) => tex(scene, `okvir/${w}x${h}`, w, h, x => Brush.panel(x, w, h));
+
+  function build(scene) {
+    tex(scene, 'greda', W, 50, x => {
+      wood(x, W, 44, 3);
+      line(x, [[0, 1.5], [W, 1.5]], 2, 'rgba(255,224,160,0.7)');
+      solid(x, boxPath(6, 5, 566, 32, 9), grad(x, 0, 5, 0, 37, '#fff9e8', '#f0dcae'), 1.6, 1.4);
+      line(x, [[0, 42], [W, 42]], 6, INK); line(x, [[0, 41.6], [W, 41.6]], 3, GOLD);
+      x.fillStyle = 'rgba(30,14,10,0.3)'; x.fillRect(0, 45, W, 4);
+    });
+    tex(scene, 'ormar', W - PANEL_X, H - 44, x => {
+      const w = W - PANEL_X, h = H - 44;
+      wood(x, w, h, 8, ['#c08044', '#b06c36', '#985628']);
+      line(x, [[1.5, 0], [1.5, h]], 3, INK); line(x, [[4.4, 0], [4.4, h]], 2.6, GOLD);
+      solid(x, boxPath(12, 354, 204, 232, 10), grad(x, 0, 354, 0, 586, '#fff9e8', '#f4e2b8'), 1.8, 1.6);
+      x.fillStyle = '#fffdf6'; x.fillRect(20, 359, 188, 13); stitches(x, 20, 365.5, 188);
+    });
+  }
+  return { RED, GOLD, CREAM, tex, button, board, build };
+})();
+
+// A text that stays sharp however big the canvas is. o.b: the plain face instead of the title one
+function text(scene, x, y, s, size, color = Brush.INK, o = {}) {
+  return scene.add.text(x, y, s, {
+    fontFamily: o.b ? FONT_B : FONT, fontStyle: o.b ? '800' : 'normal', fontSize: size + 'px', color, align: o.align || 'center', resolution: K * 1.25,
+    stroke: o.stroke || '#000', strokeThickness: o.stroke ? o.thick || size * 0.22 : 0, lineSpacing: o.gap || 0, ...(o.wrap ? { wordWrap: { width: o.wrap } } : {}),
+  }).setOrigin(o.left ? 0 : 0.5, o.top ? 0 : 0.5);
+}
+
+function makeButton(scene, x, y, w, h, label, onClick, o = {}) {
+  const ct = scene.add.container(x, y), fill = o.fill || Ui.CREAM;
+  const pic = scene.add.image(0, 0, Ui.button(scene, w, h, fill, '', o.plain)).setScale(TS);
+  const txt = text(scene, 0, 0, label, o.size || 15, Brush.INK, { b: o.b });
+  const zone = scene.add.zone(0, 0, w, h).setInteractive({ useHandCursor: true });
+  ct.add([pic, txt, zone]);
+  const b = { ct, txt, zone, enabled: true, active: false, hover: false };
+  b.draw = () => {
+    pic.setTexture(Ui.button(scene, w, h, b.active ? Ui.GOLD : fill, b.enabled ? (b.hover ? 'hover' : '') : 'off', o.plain));
+    txt.setAlpha(b.enabled ? 1 : 0.55);
   };
   b.setEnabled = v => { if (b.enabled !== v) { b.enabled = v; b.draw(); } return b; };
   b.setActive = v => { if (b.active !== v) { b.active = v; b.draw(); } return b; };
   b.setLabel = s => { setT(txt, s); return b; };
   b.setVisible = v => { ct.setVisible(v); zone.input.enabled = v; return b; };
-  zone.on('pointerover', () => { b.hover = true; b.draw(); if (o.onHover) o.onHover(true); });
-  zone.on('pointerout', () => { b.hover = false; b.draw(); if (o.onHover) o.onHover(false); });
+  const hover = v => { b.hover = v; b.draw(); if (o.onHover) o.onHover(v); };
+  zone.on('pointerover', () => hover(true));
+  zone.on('pointerout', () => hover(false));
   zone.on('pointerdown', (p, lx, ly, ev) => {
     Sound.init();
     if (ev) ev.stopPropagation();
     if (!b.enabled) { Sound.deny(); return; }
     Sound.click();
+    scene.tweens.add({ targets: ct, scale: 0.95, duration: 60, yoyo: true });
     onClick();
   });
-  b.draw();
   return b;
 }
 
-// Cross-stitch border like the red-and-black embroidery on Podravina shirts and tablecloths.
-function stitchBand(c, x0, y0, len, horizontal) {
-  const step = 6;
-  for (let i = 0; i < len / step; i++) {
-    const k = i % 8;
-    const rows = [0, 1, 2, 3, 3, 2, 1, 0][k];
-    for (let r = 0; r <= rows; r++) {
-      const col = r === rows ? '#1c1814' : '#c8262e';
-      const along = i * step, across = r * 4;
-      const x = horizontal ? x0 + along : x0 + across;
-      const y = horizontal ? y0 + across : y0 + along;
-      line(c, x, y, x + 3, y + 3, col, 1.1); line(c, x + 3, y, x, y + 3, col, 1.1);
-    }
-  }
-}
+// ---------- the title page ----------
 
-function makeUiTextures(scene) {
-  canvasTex(scene, 'ui_top', W, 44, c => {
-    c.fillStyle = '#f6ecd0'; c.fillRect(0, 0, W, 44);
-    c.fillStyle = '#c8262e'; c.fillRect(0, 40, W, 4);
-    stitchBand(c, 4, 26, W - 8, true);
-  });
-  canvasTex(scene, 'ui_panel', W - PANEL_X, H - 44, c => {
-    const pw = W - PANEL_X, ph = H - 44;
-    c.fillStyle = '#efe2c0'; c.fillRect(0, 0, pw, ph);
-    c.fillStyle = '#c8262e'; c.fillRect(0, 0, 4, ph);
-    for (let i = 0; i < 400; i++) {
-      c.globalAlpha = 0.08;
-      ell(c, Math.random() * pw, Math.random() * ph, 4 + Math.random() * 10, 2 + Math.random() * 4, '#a88a5a');
-    }
-    c.globalAlpha = 1;
-    stitchBand(c, 8, 4, ph - 8, false);
-  });
-}
-
-function paintMenu(c, w, h) {
-  const sky = c.createLinearGradient(0, 0, 0, h * 0.55);
-  sky.addColorStop(0, '#9fd0e8'); sky.addColorStop(1, '#f6ecd0');
-  c.fillStyle = sky; c.fillRect(0, 0, w, h);
-  // the naive sun with a face
-  for (let i = 0; i < 16; i++) {
-    const a = i / 16 * Math.PI * 2;
-    poly(c, [110 + Math.cos(a - 0.1) * 48, 100 + Math.sin(a - 0.1) * 48, 110 + Math.cos(a) * 72, 100 + Math.sin(a) * 72,
-      110 + Math.cos(a + 0.1) * 48, 100 + Math.sin(a + 0.1) * 48], '#f6c81c', OUT, 1.2);
+function paintMenu(x) {
+  const { INK, TAU, rng, grad, glow, P, ovalPath, paint, solid, oval, line, curve, leaf, flower } = Brush, R = rng(12);
+  x.fillStyle = grad(x, 0, 0, 0, 420, '#2f86d8', '#7cc4f0', '#ffe8b0'); x.fillRect(0, 0, W, 430);
+  // the sun rises behind the village
+  glow(x, 512, 330, 330, 'rgba(255,240,150,0.9)', 'rgba(255,220,120,0)');
+  for (let i = 0; i < 24; i++) { const a = i / 24 * TAU; x.save(); x.translate(512, 330); x.rotate(a); paint(x, P('M150 -9L330 -26V26L150 9Z'), 'rgba(255,236,150,0.32)', 0); x.restore(); }
+  for (const [a, b, s] of [[120, 190, 1], [900, 170, 1.1], [330, 215, 0.7], [700, 205, 0.7]]) {
+    for (const [k, c] of [[2.6, INK], [0, '#fff']]) for (const [p, q, r] of [[0, 0, 26], [30, 5, 20], [-30, 6, 21], [58, 11, 12], [-56, 12, 13], [10, -13, 20]]) oval(x, a + p * s, b + q * s, r * s + k, r * s * 0.74 + k, c, 0);
+    for (const [p, q] of [[0, 0], [28, 6], [-28, 6]]) curve(x, `M${a + p * s - 9} ${b + q * s}q${7 * s} ${7 * s} ${15 * s} 1`, 1.6, '#a8cce8');
   }
-  ell(c, 110, 100, 46, 46, '#f6d23a', OUT, 2);
-  face(c, 110, 100, 30, {});
-  for (const [x, y, s] of [[820, 80, 1], [600, 130, 0.7], [960, 170, 0.6]]) {
-    for (const [dx, dy, r] of [[0, 0, 30], [30, 6, 24], [-28, 8, 22], [10, -16, 22]]) ell(c, x + dx * s, y + dy * s, r * s, r * s * 0.8, '#fff', null);
+  // hills in strips of field
+  const hill = (y, h, c, seed) => { const p = P(`M0 ${y}Q180 ${y - h} 380 ${y - h * 0.3}T760 ${y - h * 0.5}T1024 ${y - h * 0.8}V768H0Z`); solid(x, p, c, 2, 3); return p; };
+  for (const [y, h, c, cols] of [[352, 50, '#5cae6c', ['#4c9c5e', '#74c07c']], [392, 40, '#8cc84a', ['#f2cc50', '#6cb040', '#c4884c', '#b0dc62', '#e6a83c']]]) {
+    const p = hill(y, h, c);
+    x.save(); x.clip(p);
+    for (let i = 0; i < 20; i++) { const a = i * 56 - 40, k = (a - 512) * 0.34; solid(x, P(`M${a} ${y - h}L${a + 44} ${y - h}L${a + 60 + k} 520L${a - 10 + k} 520Z`), cols[i % cols.length], 1.2, 1.4); for (let q = 1; q < 5; q++) line(x, [[a + q * 9, y - h], [a + q * 13 - 8 + k, 520]], 1, 'rgba(50,60,10,0.35)'); }
+    x.restore(); paint(x, p, null, 2);
   }
-  // hills and fields
-  c.beginPath(); c.moveTo(0, 330);
-  for (let x = 0; x <= w; x += 32) c.lineTo(x, 320 - Math.sin(x / 140) * 26 - Math.sin(x / 57) * 8);
-  c.lineTo(w, h); c.lineTo(0, h); c.closePath();
-  c.fillStyle = '#7aa84a'; c.fill(); c.strokeStyle = OUT; c.lineWidth = 2; c.stroke();
-  const fieldCols = ['#e6c048', '#8a6038', '#9ac85a', '#d0a830', '#6fa040', '#c89a5a'];
-  for (let row = 0; row < 3; row++) {
-    for (let i = 0; i < 7; i++) {
-      const y0 = 350 + row * 40, x0 = i * 150 - row * 40;
-      poly(c, [x0, y0, x0 + 150, y0, x0 + 160, y0 + 40, x0 + 10, y0 + 40], fieldCols[(i + row * 2) % 6], 'rgba(40,30,10,0.5)', 1);
-      for (let k = 1; k < 5; k++) line(c, x0 + 2 * k, y0 + k * 8, x0 + 150 + 2 * k, y0 + k * 8, 'rgba(60,40,10,0.25)', 1.5);
-    }
-  }
-  c.fillStyle = '#8cc45a'; c.fillRect(0, 470, w, h - 470);
-  line(c, 0, 470, w, 470, OUT, 2);
-  // village on the horizon
-  c.save(); c.translate(0, 0);
-  for (const [x, v] of [[300, 0.2], [380, 0.8], [700, 0.4], [770, 0.65], [850, 0.1]]) { c.save(); c.translate(x, 340); c.scale(1.4, 1.4); paintHouse(c, 0, 0, 1, v, false); c.restore(); }
-  c.save(); c.translate(540, 352); c.scale(1.6, 1.6); paintChurch(c, 0, 0, 1); c.restore();
-  for (const [x, y, s] of [[230, 340, 1.5], [460, 345, 1.3], [640, 340, 1.4], [930, 335, 1.6]]) {
-    c.save(); c.translate(x, y); c.scale(s, s);
-    rrect(c, -3, -16, 6, 16, 1, '#6a4424', OUT, 1.2); crown(c, 0, -26, 15, 13, 1, x / 1000);
-    c.restore();
-  }
-  c.restore();
-  // Dudek and Regica in the foreground
-  for (const [x, o, sc] of [
-    [110, { shirt: '#fbf8ee', vest: '#1f1d22', pants: '#2b2b33', hat: 'black', mustache: true, embroidery: '#c8262e' }, 4.2],
-    [920, { shirt: '#fbf8ee', skirt: '#2e57a8', apron: '#fbf8ee', scarf: '#d8262e', dots: '#fff', embroidery: '#2e57a8' }, 4.2],
-  ]) {
-    c.save(); c.translate(x, 760); c.scale(sc, sc);
-    const hnd = person(c, 0, 0, o);
-    if (o.vest) {
-      line(c, hnd.rx + 1, hnd.hy + 12, hnd.rx + 1, -50, '#8a5a2a', 2.2);
-      line(c, hnd.rx - 4, -46, hnd.rx + 6, -46, '#6a6a70', 1.8);
-      for (let i = -1; i <= 1; i++) line(c, hnd.rx + 1 + i * 4.5, -46, hnd.rx + 1 + i * 4.5, -53, '#6a6a70', 1.5);
-    }
-    c.restore();
-  }
-  for (let i = 0; i < 160; i++) {
-    const x = Math.random() * w, y = 480 + Math.random() * (h - 480);
-    const p = ['#fff', '#d8262e', '#f2d22a', '#7a9ee8'][i % 4];
-    for (let k = 0; k < 5; k++) ell(c, x + Math.cos(k * 1.26) * 2.6, y + Math.sin(k * 1.26) * 2.6, 2, 2, p);
-    ell(c, x, y, 1.4, 1.4, '#c8461a');
+  // the village
+  const ground = P('M0 420Q260 398 512 410T1024 412V768H0Z');
+  for (const [a, b, s] of [[60, 418, 34], [262, 410, 26], [764, 408, 28], [980, 416, 38], [420, 408, 20]]) Motifs.fruitTree(x, a, b, s, R);
+  Motifs.house(x, 102, 416, 0.62, R, { stork: true }); Motifs.house(x, 800, 414, 0.62, R, { wall: '#ffe9a8', plinth: '#c4503a' }); Motifs.house(x, 292, 410, 0.46, R, { wall: '#d8ecf4', plinth: '#4a8a5a' });
+  Motifs.church(x, 560, 412, 0.62, R);
+  solid(x, ground, grad(x, 0, 400, 0, 768, '#9cda52', '#5cac38', '#3a8230'), 2.4, 4);
+  // the road to the gate
+  solid(x, P('M470 408Q520 470 430 540Q330 620 400 780H640Q560 640 600 550Q640 470 520 408Z'), grad(x, 0, 400, 0, 768, '#e8bc78', '#c88c50'), 2, 3);
+  for (let i = 0; i < 40; i++) solid(x, ovalPath(440 + R() * 130, 430 + R() * 330, 2 + R() * 4, 1.6 + R() * 2.4), '#e8dcc8', 0.9, 0.8);
+  for (const [a, w] of [[-6, 250], [790, 250]]) { x.save(); x.translate(a, 420); Motifs.wattle(x, w); x.restore(); }
+  Motifs.haystack(x, 268, 520, 0.62); Motifs.haystack(x, 778, 516, 0.5);
+  for (const [a, h] of [[14, 120], [44, 150], [982, 146], [1010, 112]]) { x.save(); x.translate(a, 560); Motifs.sunflower(x, h); x.restore(); }
+  for (let i = 0; i < 520; i++) {
+    const a = R() * W, b = 470 + R() * 298, k = 0.5 + (b - 470) / 300; if (a > 380 && a < 640) continue;
+    for (const q of [-2, -1.57, -1.1]) leaf(x, a, b, 12 * k, 2.2 * k, q, ['#3c8a30', '#7cc850', '#c4ec7c'][i % 3], 0.6);
+    if (i % 5 === 0) flower(x, a, b - 9 * k, 6.4 * k, ['#e63a30', '#fff6e4', '#5a8ae8', '#ffd23a'][i % 4], '#f6a42c');
   }
 }
 
@@ -159,48 +148,78 @@ class MenuScene extends Phaser.Scene {
   constructor() { super('Menu'); }
 
   create() {
-    if (!this.textures.exists('menu_bg')) canvasTex(this, 'menu_bg', W, H, paintMenu);
-    this.add.image(0, 0, 'menu_bg').setOrigin(0).setScale(0.5);
-    const title = this.add.text(W / 2, 64, 'OBRANA GRUNTOVCA', {
-      fontFamily: FONT_T, fontSize: '58px', color: '#b8222a', fontStyle: 'bold', stroke: '#fff8e8', strokeThickness: 10,
-    }).setOrigin(0.5).setShadow(3, 4, '#2b1a0e', 0, true, true);
-    this.tweens.add({ targets: title, scale: 1.03, duration: 1200, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-    this.add.text(W / 2, 118, 'Dudek, Regica i cijeli Gruntovec brane selo od lisica, porezniki i komisije iz grada', {
-      fontFamily: FONT, fontSize: '17px', color: '#2b1a0e', fontStyle: 'bold', backgroundColor: '#f6ecd0cc', padding: { x: 10, y: 4 },
-    }).setOrigin(0.5);
+    this.cameras.main.setOrigin(0).setZoom(K);
+    Ui.tex(this, 'naslovna', W, H, paintMenu);
+    this.add.image(0, 0, 'naslovna').setOrigin(0).setScale(TS);
+    this.title();
 
+    // Dudek and Regica stand guard, and now and then show what they do
+    this.guards = [['dudek3a', 108, false], ['regica3a', 916, true]].map(([who, x, flip]) => {
+      const names = Poses.GUARD, k = 390 / (Figures.FH * Figures.CAST[who].s);
+      return { t: Math.random() * 3, spr: this.add.image(x, 752, Figures.large(this, who, names, k), 'idle0').setScale(1 / K).setOrigin(Figures.AX / Figures.FW, Figures.AY / Figures.FH).setFlipX(flip) };
+    });
+
+    text(this, W / 2, 158, 'Dudek, Regica i cijeli Gruntovec brane selo od lisica, poreznika i komisije iz grada', 16, '#fffaf0', { b: true, stroke: Brush.INK, thick: 4.5 });
     try { this.diff = localStorage.getItem('obrana-gruntovca-diff') || 'normalno'; } catch (e) { this.diff = 'normalno'; }
     if (!DIFFS[this.diff]) this.diff = 'normalno';
 
-    this.add.text(W / 2, 182, 'Odaberi veličinu karte', {
-      fontFamily: FONT_T, fontSize: '26px', color: '#2b1a0e', fontStyle: 'bold', stroke: '#f6ecd0', strokeThickness: 6,
-    }).setOrigin(0.5);
-    Object.keys(SIZES).forEach((k, i) => this.sizeCard(k, W / 2 + (i - 1) * 300, 300));
+    Object.keys(SIZES).forEach((k, i) => this.sizeCard(k, W / 2 + (i - 1) * 258, 282));
 
-    this.add.text(W / 2, 430, 'Težina', {
-      fontFamily: FONT_T, fontSize: '22px', color: '#2b1a0e', fontStyle: 'bold', stroke: '#f6ecd0', strokeThickness: 6,
-    }).setOrigin(0.5);
+    text(this, W / 2, 416, 'Težina', 20, Ui.GOLD, { stroke: Brush.INK });
     this.diffBtns = {};
     Object.keys(DIFFS).forEach((k, i) => {
-      const d = DIFFS[k];
-      this.diffBtns[k] = makeButton(this, W / 2 + (i - 1) * 150, 472, 136, 44, d.name + '\n' + d.lives + ' srca', () => this.setDiff(k), { size: '15px' });
+      const d = DIFFS[k], b = this.diffBtns[k] = makeButton(this, W / 2 + (i - 1) * 158, 458, 146, 50, '', () => this.setDiff(k));
+      b.ct.addAt(text(this, 0, -9, d.name, 17), 1);
+      b.ct.addAt(text(this, 0, 8, `${d.lives} srca · bodovi ×${String(d.score).replace('.', ',')}`, 11.5, '#5a3a24', { b: true }), 2);
     });
     this.setDiff(this.diff);
 
     const save = loadSave();
-    if (save) {
-      makeButton(this, W / 2, 545, 420, 50,
-        `Nastavi: ${SIZES[save.sizeKey].name}, val ${save.wave + 1}/${SIZES[save.sizeKey].waves} (${DIFFS[save.diffKey].name})`,
-        () => this.scene.start('Game', { sizeKey: save.sizeKey, diffKey: save.diffKey, seed: save.seed, save }),
-        { size: '16px', fill: '#f2c21c' });
-    }
+    if (save) makeButton(this, W / 2, 522, 440, 48,
+      `Nastavi: ${SIZES[save.sizeKey].name}, val ${save.wave + 1}/${SIZES[save.sizeKey].waves} (${DIFFS[save.diffKey].name})`,
+      () => this.play({ sizeKey: save.sizeKey, diffKey: save.diffKey, seed: save.seed, save }), { size: 16, fill: Ui.GOLD });
+    if (window.Leaderboard) makeButton(this, W / 2, 580, 220, 42, 'Ljestvica najboljih', () => Leaderboard.show('tower', 'Obrana Gruntovca'), { size: 15, fill: '#a8dc7c' });
 
-    this.add.text(W / 2, 612,
-      'Klikni branitelja desno pa polje uz put  ·  1–6 biraj  ·  U nadogradi  ·  X prodaj  ·  T ciljanje\n' +
-      'Razmak = sljedeći val  ·  P pauza  ·  F brzina  ·  kotačić zum  ·  povuci ili WASD/strelice za pomicanje', {
-        fontFamily: FONT, fontSize: '13px', color: '#2b1a0e', align: 'center', backgroundColor: '#f6ecd0dd', padding: { x: 10, y: 6 },
-      }).setOrigin(0.5);
+    this.add.image(W / 2, 684, Ui.board(this, 610, 132)).setScale(TS);
+    text(this, W / 2, 684,
+      'Klikni branitelja desno pa polje uz put\n1–6 biraj  ·  U nadogradi  ·  X prodaj  ·  T ciljanje  ·  P pauza  ·  F brzina\n' +
+      'Razmak = sljedeći val  ·  kotačić zum  ·  povuci ili WASD za pomicanje', 13, Brush.INK, { b: true, gap: 5 });
     this.input.keyboard.on('keydown', () => Sound.init());
+    // the large pictures of this page are of no use in the game
+    this.events.once('shutdown', () => { for (const k of this.textures.getTextureKeys()) if (k === 'naslovna' || k.startsWith('veliki/')) this.textures.remove(k); });
+  }
+
+  // painting a big map takes a moment, so say so first
+  play(cfg) {
+    this.add.rectangle(W / 2, H / 2, W, H, 0x1a0e14, 0.6).setInteractive();
+    text(this, W / 2, H / 2, 'Slikam selo…', 44, Ui.GOLD, { stroke: Brush.INK });
+    this.time.delayedCall(60, () => this.scene.start('Game', cfg));
+  }
+
+  // each letter is a picture of its own, so that they can bob one after another
+  title() {
+    const word = 'OBRANA GRUNTOVCA', cols = ['#e63a30', '#f6a81c', '#3a8ad8', '#4cac3c', '#c83a8a'], g = document.createElement('canvas').getContext('2d');
+    g.font = '128px ' + FONT;
+    const wide = [...word].map(c => (c === ' ' ? 46 : g.measureText(c).width + 5)), s = 930 / wide.reduce((a, b) => a + b);
+    let at = W / 2 - 465, n = 0;
+    [...word].forEach((c, i) => {
+      if (c !== ' ') {
+        const key = 'slovo/' + c + n % 5, col = cols[n % 5];
+        Ui.tex(this, key, 160, 170, x => Brush.letter(x, 160, 170, c, col, 30 + i));
+        const m = this.add.image(at + wide[i] * s / 2, 82 + (n % 2 ? 4 : -4), key).setScale(s * TS).setAngle(n % 2 ? 2 : -2);
+        this.tweens.add({ targets: m, y: m.y - 7, duration: 1100, delay: i * 90, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+        n++;
+      }
+      at += wide[i] * s;
+    });
+  }
+
+  update(time, delta) {
+    for (const g of this.guards) {
+      g.t += delta / 1000;
+      const u = g.t % 5.2, k = u - 4;
+      g.spr.setFrame(k < 0 ? 'idle' + Math.floor(g.t / 0.3) % 4 : k < 0.18 ? 'wind0' : k < 0.5 ? 'wind1' : k < 0.58 ? 'strike0' : k < 0.8 ? 'strike1' : 'strike2');
+    }
   }
 
   setDiff(k) {
@@ -210,38 +229,30 @@ class MenuScene extends Phaser.Scene {
   }
 
   sizeCard(key, x, y) {
-    const s = SIZES[key];
-    const w = 270, h = 180;
-    const g = this.add.graphics();
-    const draw = hover => {
-      g.clear();
-      g.fillStyle(0x000000, 0.3); g.fillRoundedRect(x - w / 2 + 4, y - h / 2 + 5, w, h, 12);
-      g.fillStyle(hover ? 0xfff8e0 : 0xf6ecd0, 1); g.fillRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-      g.lineStyle(3, hover ? 0xc8262e : 0x2b1a0e, 1); g.strokeRoundedRect(x - w / 2, y - h / 2, w, h, 12);
-      g.lineStyle(1.5, 0xc8262e, 0.8);
-      for (let i = x - w / 2 + 12; i < x + w / 2 - 12; i += 8) { g.lineBetween(i, y - h / 2 + 8, i + 4, y - h / 2 + 12); g.lineBetween(i + 4, y - h / 2 + 8, i, y - h / 2 + 12); }
-    };
-    draw(false);
-    this.add.text(x, y - 56, s.name, { fontFamily: FONT_T, fontSize: '25px', color: '#b8222a', fontStyle: 'bold' }).setOrigin(0.5);
-    this.add.text(x, y - 26, `${s.w} × ${s.h} polja`, { fontFamily: FONT, fontSize: '14px', color: '#5a4a3a' }).setOrigin(0.5);
-    this.add.text(x, y + 16, s.desc, { fontFamily: FONT, fontSize: '14px', color: '#2b1a0e', align: 'center', lineSpacing: 4 }).setOrigin(0.5);
-    // a tiny drawing of how many tracks there are
-    const mg = this.add.graphics();
-    mg.fillStyle(0x8cc45a, 1); mg.fillRect(x - 40, y + 50, 80, 26);
-    mg.lineStyle(4, 0xb98a55, 1);
-    mg.beginPath(); mg.moveTo(x - 40, y + 56); mg.lineTo(x - 20, y + 56); mg.lineTo(x - 20, y + 70); mg.lineTo(x + 5, y + 70);
-    mg.lineTo(x + 5, y + 58); mg.lineTo(x + 40, y + 58); mg.strokePath();
-    if (s.spawn2From) { mg.beginPath(); mg.moveTo(x + 22, y + 50); mg.lineTo(x + 22, y + 58); mg.strokePath(); }
-    mg.lineStyle(2, 0x2b1a0e, 1); mg.strokeRect(x - 40, y + 50, 80, 26);
-    const zone = this.add.zone(x, y, w, h).setInteractive({ useHandCursor: true });
-    zone.on('pointerover', () => draw(true));
-    zone.on('pointerout', () => draw(false));
+    const s = SIZES[key], w = 250, h = 214;
+    const pic = this.add.image(0, 0, Ui.tex(this, 'karta-mala/' + key, w, h, c => {
+      c.save(); c.scale(0.62, 0.62); Brush.panel(c, w / 0.62, h / 0.62); c.restore();
+      // a corner of such a map, with its tracks
+      const { P, boxPath, paint, solid, oval, INK } = Brush, clip = boxPath(28, 114, w - 56, 74, 7), way = P(s.spawn2From ? 'M20 134H88V166H150V140H230M178 110V140' : 'M20 134H88V166H150V140H230');
+      c.save(); c.clip(clip); c.fillStyle = '#7cc244'; c.fillRect(0, 110, w, 90);
+      for (const [lw, col] of [[15, INK], [12, '#7a4a2a'], [10, '#d8a468']]) { c.lineWidth = lw; c.strokeStyle = col; c.stroke(way); }
+      const n = { mala: 7, srednja: 12, velika: 18 }[key], R = Brush.rng(n);
+      for (let i = 0; i < n; i++) { const a = 42 + R() * 166, b = 124 + R() * 58; if (c.isPointInStroke(way, a * RES, b * RES)) continue; solid(c, Brush.ovalPath(a, b, 6, 5.4), ['#2f7a30', '#56a03c', '#e0761e'][i % 3], 1.1, 1.4); }
+      c.restore(); paint(c, clip, null, 1.8);
+    })).setScale(TS);
+    const ct = this.add.container(x, y, [pic, text(this, 0, -70, s.name, 20, Ui.RED), text(this, 0, -48, `${s.w} × ${s.h} polja`, 13, '#6a4a30', { b: true }), text(this, 0, -16, s.desc, 11.5, Brush.INK, { b: true, gap: 1, wrap: 214 })]);
+    const zone = this.add.zone(x, y, w - 16, h - 16).setInteractive({ useHandCursor: true });
+    const grow = v => this.tweens.add({ targets: ct, scale: v, duration: 110 });
+    zone.on('pointerover', () => grow(1.04));
+    zone.on('pointerout', () => grow(1));
     zone.on('pointerdown', () => {
       Sound.init(); Sound.click();
-      this.scene.start('Game', { sizeKey: key, diffKey: this.diff, seed: (Math.random() * 1e9) | 0 });
+      this.play({ sizeKey: key, diffKey: this.diff, seed: (Math.random() * 1e9) | 0 });
     });
   }
 }
+
+// ---------- everything over and beside the map ----------
 
 class UIScene extends Phaser.Scene {
   constructor() { super('UI'); }
@@ -249,86 +260,88 @@ class UIScene extends Phaser.Scene {
   create() {
     const gs = this.gs = this.scene.get('Game');
     gs.ui = this;
+    this.modalItems = null; this.hoverType = null; this.hoverWay = null;
+    this.cameras.main.setOrigin(0).setZoom(K);
 
-    this.snow = this.add.particles(0, 0, 'puff', {
-      x: { min: 0, max: VIEW.w }, y: VIEW.y - 10, lifespan: 12000, speedY: { min: 25, max: 55 }, speedX: { min: -14, max: 14 },
-      scale: { min: 0.1, max: 0.28 }, alpha: 0.9, frequency: 70, emitting: false,
+    this.snow = this.add.particles(0, 0, Art.key('pahulja'), {
+      x: { min: 0, max: VIEW.w }, y: VIEW.y - 10, lifespan: 12000, speedY: { min: 40, max: 75 }, speedX: { min: -14, max: 14 },
+      scale: { min: 0.3 * TS, max: 0.85 * TS }, rotate: { min: 0, max: 90 }, alpha: 0.95, frequency: 90, emitting: false,
     });
-    this.leaves = this.add.particles(0, 0, 'puff', {
-      x: { min: 0, max: VIEW.w }, y: VIEW.y - 10, lifespan: 14000, speedY: { min: 30, max: 50 }, speedX: { min: -30, max: 30 },
-      scaleX: { min: 0.15, max: 0.25 }, scaleY: 0.1, rotate: { min: 0, max: 360 }, tint: [0xd8742a, 0xe8a62a, 0xb84a1e, 0x8a3a1a],
-      frequency: 450, emitting: false,
+    this.leaves = this.add.particles(0, 0, Art.key('list'), {
+      x: { min: 0, max: VIEW.w }, y: VIEW.y - 10, lifespan: 14000, speedY: { min: 40, max: 65 }, speedX: { min: -30, max: 30 },
+      scale: { min: 0.6 * TS, max: TS }, rotate: { start: 0, end: 700 }, tint: [0xe8742a, 0xf8b62a, 0xd84a1e, 0xa84a1a], frequency: 420, emitting: false,
     });
 
+    const mid = VIEW.w / 2, shout = { stroke: Brush.INK };
     this.bossG = this.add.graphics();
-    this.bossT = this.add.text(VIEW.w / 2, 58, '', { fontFamily: FONT, fontSize: '13px', color: '#fff', fontStyle: 'bold', stroke: '#2b1a0e', strokeThickness: 4 }).setOrigin(0.5);
-    this.pauseT = this.add.text(VIEW.w / 2, VIEW.y + VIEW.h / 2, 'PAUZA', {
-      fontFamily: FONT_T, fontSize: '64px', color: '#f6ecd0', fontStyle: 'bold', stroke: '#2b1a0e', strokeThickness: 10,
-    }).setOrigin(0.5).setVisible(false);
-    this.bannerT = this.add.text(VIEW.w / 2, 150, '', {
-      fontFamily: FONT_T, fontSize: '40px', color: '#b8222a', fontStyle: 'bold', stroke: '#fff8e8', strokeThickness: 9, align: 'center',
-    }).setOrigin(0.5).setAlpha(0);
-    this.toastT = this.add.text(VIEW.w / 2, VIEW.y + VIEW.h - 40, '', {
-      fontFamily: FONT, fontSize: '17px', color: '#2b1a0e', fontStyle: 'bold', backgroundColor: '#f6ecd0ee', padding: { x: 12, y: 6 }, align: 'center',
-    }).setOrigin(0.5).setAlpha(0);
+    this.bossT = text(this, mid, 64, '', 13, '#fff', shout);
+    this.pauseT = text(this, mid, VIEW.y + VIEW.h / 2, 'PAUZA', 68, Ui.GOLD, shout).setVisible(false);
+    this.bannerT = text(this, mid, 160, '', 42, Ui.GOLD, shout).setAlpha(0);
+    this.toastT = text(this, mid, VIEW.y + VIEW.h - 44, '', 18, '#fffaf0', shout).setAlpha(0);
 
-    this.add.image(0, 0, 'ui_top').setOrigin(0).setScale(0.5);
-    this.add.image(PANEL_X, 44, 'ui_panel').setOrigin(0).setScale(0.5);
+    this.add.image(PANEL_X, 44, 'ormar').setOrigin(0).setScale(TS);
+    this.add.image(0, 0, 'greda').setOrigin(0).setScale(TS);
 
-    const big = { fontFamily: FONT, fontSize: '20px', color: '#2b1a0e', fontStyle: 'bold' };
-    this.add.image(22, 20, 'heart').setScale(0.62);
-    this.livesT = this.add.text(40, 20, '', big).setOrigin(0, 0.5);
-    this.add.image(112, 20, 'coin').setScale(1.1);
-    this.goldT = this.add.text(126, 20, '', big).setOrigin(0, 0.5);
-    this.waveT = this.add.text(230, 20, '', big).setOrigin(0, 0.5);
-    this.seasonT = this.add.text(380, 20, '', { ...big, fontSize: '17px', color: '#5a3a1e' }).setOrigin(0, 0.5);
-    this.timeT = this.add.text(500, 20, '', { ...big, fontSize: '15px', color: '#5a4a3a' }).setOrigin(0, 0.5);
+    const stat = (x, pic, k) => { if (pic) Art.add(this, pic, x, 21, k); return text(this, x + (pic ? 14 : 0), 21, '', 17, Brush.INK, { left: true }); };
+    this.livesT = stat(26, 'srce', 0.92);
+    this.goldT = stat(90, 'dinar', 0.98);
+    this.scoreT = stat(174, 'zvijezda', 1.08);
+    this.waveT = stat(272);
+    this.seasonT = stat(386).setColor('#8a4a1e');
+    this.timeT = text(this, 536, 21, '', 14, '#6a4a30', { b: true });
 
-    this.pauseB = makeButton(this, 620, 20, 82, 30, 'Pauza', () => gs.togglePause(), { size: '14px', stitch: false });
-    this.speedB = makeButton(this, 704, 20, 70, 30, '1×', () => gs.cycleSpeed(), { size: '15px', stitch: false });
-    this.musicB = makeButton(this, 784, 20, 76, 30, 'Glazba', () => { const on = Sound.toggleMusic(); this.musicB.setActive(on); }, { size: '14px', stitch: false });
+    const small = { size: 13.5 };
+    this.pauseB = makeButton(this, 617, 20, 72, 28, 'Pauza', () => gs.togglePause(), small);
+    this.speedB = makeButton(this, 684, 20, 46, 28, '1×', () => gs.cycleSpeed(), small);
+    this.musicB = makeButton(this, 751, 20, 72, 28, 'Glazba', () => { this.musicB.setActive(Sound.toggleMusic()); }, small);
     this.musicB.setActive(Sound.musicOn);
-    this.menuB = makeButton(this, 878, 20, 96, 30, 'Izbornik', () => this.confirmExit(), { size: '14px', stitch: false });
-    this.helpB = makeButton(this, 976, 20, 84, 30, 'Pomoć', () => this.showHelp(), { size: '14px', stitch: false });
+    this.menuB = makeButton(this, 855, 20, 92, 28, 'Izbornik', () => this.confirmExit(), small);
+    this.helpB = makeButton(this, 961, 20, 84, 28, 'Pomoć', () => this.showHelp(), small);
 
-    // panel
-    this.nextB = makeButton(this, 914, 84, 196, 56, '', () => gs.callWave(), { size: '15px', fill: '#f2c21c' });
+    this.nextB = makeButton(this, 914, 82, 200, 54, '', () => gs.callWave(), { size: 14.5, fill: Ui.GOLD });
     this.shop = {};
     TOWER_ORDER.forEach((type, i) => {
       const def = TOWERS[type];
-      const x = 860 + (i % 2) * 108, y = 158 + Math.floor(i / 2) * 86;
-      const b = makeButton(this, x, y, 102, 80, '', () => gs.selectBuild(type), {
-        onHover: on => { this.hoverType = on ? type : null; this.infoDirty = true; }, stitch: false, activeFill: '#f8d860',
+      const b = makeButton(this, 862 + (i % 2) * 104, 158 + Math.floor(i / 2) * 88, 98, 82, '', () => gs.selectBuild(type), {
+        plain: true,
+        onHover: on => { this.hoverType = on ? type : null; this.infoDirty = true; },
       });
-      const icon = this.add.image(0, -10, 't_' + type).setScale(0.42).setOrigin(0.5, 0.5);
-      const name = this.add.text(0, 17, def.name, { fontFamily: FONT, fontSize: '12px', color: '#2b1a0e', fontStyle: 'bold' }).setOrigin(0.5);
-      const coin = this.add.image(-14, 31, 'coin').setScale(0.6);
-      const price = this.add.text(-6, 31, String(def.cost), { fontFamily: FONT, fontSize: '12px', color: '#2b1a0e', fontStyle: 'bold' }).setOrigin(0, 0.5);
-      const key = this.add.text(-46, -36, def.key, { fontFamily: FONT, fontSize: '11px', color: '#8a6a4a', fontStyle: 'bold' });
-      b.ct.add([icon, name, coin, price, key]);
+      const icon = Figures.add(this, type + '0', 5, 12); icon.setScale(TS * 0.9);
+      const price = text(this, 8, 30, String(def.cost), 13);
+      b.ct.add([icon, text(this, 0, 17, def.name, 11.5, Brush.INK, { b: true, stroke: '#fff3d2', thick: 3 }), Art.add(this, 'dinar', -14, 30, 0.62), price, text(this, -40, -31, def.key, 12, Ui.RED)]);
       b.ct.bringToTop(b.zone);
+      b.icon = icon; b.price = price;
       this.shop[type] = b;
     });
 
-    this.infoTitle = this.add.text(828, 412, '', { fontFamily: FONT_T, fontSize: '17px', color: '#b8222a', fontStyle: 'bold' });
-    this.infoBody = this.add.text(828, 436, '', {
-      fontFamily: FONT, fontSize: '13px', color: '#2b1a0e', lineSpacing: 2, wordWrap: { width: 188 },
+    const left = { left: true, top: true, align: 'left', b: true, wrap: 190 };
+    this.infoTitle = text(this, 822, 420, '', 14.5, Ui.RED, { left: true, top: true, align: 'left' });
+    this.infoBody = text(this, 822, 441, '', 12.5, Brush.INK, { ...left, gap: 1 });
+    this.noteT = text(this, 822, 566, '', 12.5, '#8a4a1e', { ...left });
+    this.modeB = makeButton(this, 868, 541, 100, 26, '', () => gs.selected && gs.cycleMode(gs.selected), { size: 12, b: true });
+    this.sellB = makeButton(this, 970, 541, 92, 26, '', () => gs.selected && gs.sell(gs.selected), { size: 12, b: true, fill: '#ffb8a0' });
+    this.upB = makeButton(this, 914, 577, 194, 34, '', () => gs.selected && gs.upgrade(gs.selected), { size: 14, fill: '#a8dc7c' });
+    this.wayB = {};
+    ['a', 'b'].forEach((way, i) => {
+      const b = this.wayB[way] = makeButton(this, 914, 577 + i * 37, 194, 35, '', () => { this.hoverWay = null; if (gs.selected) gs.upgrade(gs.selected, way); }, {
+        plain: true, fill: ['#ffd98a', '#a8d8f4'][i], onHover: on => { this.hoverWay = on ? way : null; this.infoDirty = true; },
+      });
+      b.name = text(this, 0, -7, '', 12.5); b.info = text(this, 0, 8, '', 10.3, '#5a3a24', { b: true });
+      b.ct.addAt(b.name, 1).addAt(b.info, 2);
     });
-    this.modeB = makeButton(this, 914, 540, 196, 28, '', () => gs.selected && gs.cycleMode(gs.selected), { size: '13px', stitch: false });
-    this.upB = makeButton(this, 862, 578, 92, 38, '', () => gs.selected && gs.upgrade(gs.selected), { size: '13px', fill: '#bfe0a0' });
-    this.sellB = makeButton(this, 966, 578, 92, 38, '', () => gs.selected && gs.sell(gs.selected), { size: '13px', fill: '#f0b8a8' });
+    this.previewT = text(this, 822, 626, '', 11.5, '#6a4a30', { ...left }).setOrigin(0, 1);
 
-    this.previewT = this.add.text(828, 604, '', { fontFamily: FONT, fontSize: '11px', color: '#5a3a1e', wordWrap: { width: 188 }, lineSpacing: 1 });
-
-    // minimap
-    const mm = this.mm = { x: 814, y: 636, w: 200, h: 124 };
-    const ms = Math.min(mm.w / gs.pw, mm.h / gs.ph);
-    mm.s = ms; mm.ox = mm.x + (mm.w - gs.pw * ms) / 2; mm.oy = mm.y + (mm.h - gs.ph * ms) / 2;
-    this.add.rectangle(mm.x + mm.w / 2, mm.y + mm.h / 2, mm.w + 4, mm.h + 4, 0x2b1a0e);
-    this.add.image(mm.ox, mm.oy, 'map_bg').setOrigin(0).setScale(ms);
+    // the little map
+    const mm = this.mm = { x: 814, y: 640, w: 200, h: 120 };
+    const ms = mm.s = Math.min(mm.w / gs.pw, mm.h / gs.ph);
+    mm.ox = mm.x + (mm.w - gs.pw * ms) / 2; mm.oy = mm.y + (mm.h - gs.ph * ms) / 2;
+    const frame = this.add.graphics();
+    [[5, 0x2a1a14], [3, 0xffce38], [1, 0x2a1a14]].forEach(([d, c]) => { frame.fillStyle(c); frame.fillRoundedRect(mm.ox - d, mm.oy - d, gs.pw * ms + 2 * d, gs.ph * ms + 2 * d, d); });
+    this.mmPic = this.add.image(mm.ox, mm.oy, '__DEFAULT').setOrigin(0);
+    this.refreshMap();
     this.mmG = this.add.graphics();
     const mmZone = this.add.zone(mm.x, mm.y, mm.w, mm.h).setOrigin(0).setInteractive({ useHandCursor: true });
-    const jump = p => gs.cameras.main.centerOn((p.x - mm.ox) / ms, (p.y - mm.oy) / ms);
+    const jump = p => gs.cameras.main.centerOn((p.x / K - mm.ox) / ms, (p.y / K - mm.oy) / ms);
     mmZone.on('pointerdown', jump);
     mmZone.on('pointermove', p => { if (p.isDown) jump(p); });
 
@@ -339,16 +352,24 @@ class UIScene extends Phaser.Scene {
     gs.pending = [];
   }
 
-  banner(text, color) {
-    this.bannerT.setText(text).setColor(color || '#b8222a');
+  refreshMap() {
+    const T = this.textures, key = 'mapica/' + this.gs.season, old = this.mmPic.texture.key;
+    if (T.exists(key)) T.remove(key);
+    T.addCanvas(key, this.gs.small);
+    this.mmPic.setTexture(key).setDisplaySize(this.gs.pw * this.mm.s, this.gs.ph * this.mm.s);
+    if (old !== key && old.startsWith('mapica')) T.remove(old);
+  }
+
+  banner(s, color) {
+    this.bannerT.setText(s).setColor(color || Ui.GOLD);
     this.tweens.killTweensOf(this.bannerT);
     this.bannerT.setAlpha(0).setScale(0.5);
     this.tweens.add({ targets: this.bannerT, alpha: 1, scale: 1, duration: 300, ease: 'Back.Out' });
     this.tweens.add({ targets: this.bannerT, alpha: 0, delay: 2200, duration: 600 });
   }
 
-  toast(text, ms = 2600) {
-    this.toastT.setText(text);
+  toast(s, ms = 2600) {
+    this.toastT.setText(s);
     this.tweens.killTweensOf(this.toastT);
     this.toastT.setAlpha(1);
     this.tweens.add({ targets: this.toastT, alpha: 0, delay: ms, duration: 500 });
@@ -359,11 +380,12 @@ class UIScene extends Phaser.Scene {
     if (!gs.sys.isActive() && !gs.sys.isPaused()) return;
     setT(this.livesT, String(Math.max(0, gs.lives)));
     setT(this.goldT, String(gs.gold));
+    setT(this.scoreT, gs.points.toLocaleString('hr-HR'));
     setT(this.waveT, `Val ${gs.waveNum}/${gs.size.waves}`);
-    setT(this.seasonT, SEASONS[gs.season].name);
+    setT(this.seasonT, SEASONS[gs.season]);
     setT(this.timeT, fmtTime(gs.stats.time));
     this.pauseB.setActive(gs.paused);
-    this.pauseT.setVisible(gs.paused && !gs.over && !this.modal);
+    this.pauseT.setVisible(gs.paused && !gs.over && !gs.modal);
     this.speedB.setLabel(gs.speed + '×').setActive(gs.speed > 1);
     this.snow.emitting = gs.season === 3 && !gs.paused;
     this.leaves.emitting = gs.season === 2 && !gs.paused;
@@ -378,9 +400,9 @@ class UIScene extends Phaser.Scene {
     else this.nextB.setLabel(`Val ${gs.waveNum + 1} za ${Math.ceil(gs.countdown)} s\nodmah = +${gs.earlyBonus()} din`).setEnabled(true);
 
     for (const type of TOWER_ORDER) {
-      const b = this.shop[type];
-      b.setEnabled(gs.gold >= TOWERS[type].cost);
-      b.setActive(gs.buildType === type);
+      const b = this.shop[type], can = gs.gold >= TOWERS[type].cost;
+      if (b.enabled !== can) { b.icon.setAlpha(can ? 1 : 0.5); b.price.setColor(can ? Brush.INK : Ui.RED); }
+      b.setEnabled(can).setActive(gs.buildType === type);
     }
 
     this.infoClock -= delta;
@@ -391,26 +413,29 @@ class UIScene extends Phaser.Scene {
   }
 
   refreshInfo() {
-    const gs = this.gs, t = gs.selected;
+    const gs = this.gs, t = gs.selected, fork = !!t && t.level === TOP_LEVEL - 1, top = !!t && t.level === TOP_LEVEL;
+    if (!fork) this.hoverWay = null;
+    this.sellB.setVisible(!!t);
+    this.modeB.setVisible(!!t && !t.def.aura && !t.def.pulse);
+    this.upB.setVisible(!!t && !fork && !top);
+    for (const way in this.wayB) this.wayB[way].setVisible(fork);
+    setT(this.noteT, top ? t.st.info : '');
     if (t) {
       const def = t.def, L = t.level;
-      setT(this.infoTitle, `${def.name} · razina ${L + 1}`);
-      const lines = statLines(def, L, L < 3);
-      lines.push(`Ulovio: ${t.kills}`);
-      lines.push('', def.info);
-      setT(this.infoBody, lines.join('\n'));
-      const canMode = !def.aura && !def.pulse;
-      this.modeB.setVisible(canMode);
-      if (canMode) this.modeB.setLabel(`Cilja: ${MODES[t.mode]}  (T)`);
-      this.upB.setVisible(true).setLabel(L < 3 ? `Nadogradi\n${def.up[L]} din (U)` : 'Najviša\nrazina').setEnabled(L < 3 && gs.gold >= def.up[L]);
-      this.sellB.setVisible(true).setLabel(`Prodaj\n+${gs.refund(t)} din (X)`).setEnabled(true);
+      setT(this.infoTitle, top ? t.st.name : `${def.name} · razina ${L + 1}`);
+      const next = top || (fork && !this.hoverWay) ? null : towerStats(t.type, L + 1, this.hoverWay);
+      setT(this.infoBody, [...statLines(t.st, next), `Ulovio: ${t.kills}${t.bless > 1 ? '  ·  blagoslovljen' : ''}`].join('\n'));
+      this.modeB.setLabel(`${MODES[t.mode]} (T)`);
+      this.sellB.setLabel(`+${gs.refund(t)} din (X)`);
+      const can = gs.gold >= def.up[L];
+      if (fork) for (const [way, key] of [['a', 'Q'], ['b', 'E']]) { const b = this.wayB[way]; setT(b.name, `${key} · ${def.ways[way].name} · ${def.up[L]}`); setT(b.info, def.ways[way].info); b.setEnabled(can); }
+      else if (!top) this.upB.setLabel(`Nadogradi: ${def.up[L]} din (U)`).setEnabled(can);
     } else {
       const type = this.hoverType || gs.buildType;
-      this.modeB.setVisible(false); this.upB.setVisible(false); this.sellB.setVisible(false);
       if (type) {
         const def = TOWERS[type];
         setT(this.infoTitle, def.name);
-        setT(this.infoBody, [`${def.what[0].toUpperCase() + def.what.slice(1)} · tipka ${def.key}`, `Cijena: ${def.cost} din`, ...statLines(def, 0, false), '', def.info].join('\n'));
+        setT(this.infoBody, [`${def.what[0].toUpperCase() + def.what.slice(1)} · tipka ${def.key}`, `Cijena: ${def.cost} din`, ...statLines(towerStats(type, 0)), '', def.info].join('\n'));
       } else {
         setT(this.infoTitle, 'Kak se brani selo');
         setT(this.infoBody, [
@@ -418,26 +443,23 @@ class UIScene extends Phaser.Scene {
           'Klikni postavljenog da ga nadogradiš ili prodaš.',
           'Desni klik ili Esc odustaje.',
           'Povuci mišem ili WASD za pomicanje, kotačić za zum.',
-          'Shift + klik postavlja više istih.',
         ].join('\n'));
       }
     }
-    const next = gs.previewNext();
+    const next = t ? null : gs.previewNext();
     setT(this.previewT, next ? 'Sljedeći val: ' + next : '');
   }
 
   drawMinimap() {
     const gs = this.gs, mm = this.mm, g = this.mmG, s = mm.s;
     g.clear();
-    g.fillStyle(0x2e57a8, 1);
-    for (const t of gs.towers) g.fillRect(mm.ox + t.x * s - 1.5, mm.oy + t.y * s - 2, 3, 3);
-    g.fillStyle(0xd8262e, 1);
-    for (const e of gs.enemies) g.fillCircle(mm.ox + e.x * s, mm.oy + e.y * s, e.def.boss ? 3 : 1.6);
+    const dot = (o, r, c) => { const x = mm.ox + o.x * s, y = mm.oy + o.y * s, R = r + 0.8; g.fillStyle(0x2a1a14, 1); g.fillRect(x - R, y - R, 2 * R, 2 * R); g.fillStyle(c, 1); g.fillRect(x - r, y - r, 2 * r, 2 * r); };
+    for (const t of gs.towers) dot(t, 1.7, 0x4a9aff);
+    for (const e of gs.enemies) dot(e, e.def.boss ? 3.4 : 1.8, 0xff3a2a);
     const v = gs.cameras.main.worldView;
-    g.lineStyle(1.5, 0xffffff, 1);
     const x0 = Math.max(mm.ox, mm.ox + v.x * s), y0 = Math.max(mm.oy, mm.oy + v.y * s);
     const x1 = Math.min(mm.ox + gs.pw * s, mm.ox + (v.x + v.width) * s), y1 = Math.min(mm.oy + gs.ph * s, mm.oy + (v.y + v.height) * s);
-    g.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    for (const [w, c] of [[3.4, 0x2a1a14], [1.6, 0xffffff]]) { g.lineStyle(w, c, 1); g.strokeRect(x0, y0, x1 - x0, y1 - y0); }
   }
 
   drawBossBar() {
@@ -445,122 +467,104 @@ class UIScene extends Phaser.Scene {
     g.clear();
     const boss = gs.enemies.find(e => e.def.boss && !e.dead);
     if (!boss) { setT(this.bossT, ''); return; }
-    const w = 360, x = VIEW.w / 2 - w / 2, y = 50;
-    g.fillStyle(0x2b1a0e, 0.85); g.fillRoundedRect(x - 4, y - 2, w + 8, 18, 6);
-    g.fillStyle(0xc8262e, 1); g.fillRoundedRect(x, y + 1, Math.max(0, w * boss.hp / boss.maxHp), 12, 4);
+    const w = 380, x = VIEW.w / 2 - w / 2, y = 54, k = Math.max(0, w * boss.hp / boss.maxHp);
+    g.fillStyle(0x2a1a14, 1); g.fillRoundedRect(x - 5, y - 5, w + 10, 28, 10);
+    g.fillStyle(0xffce38, 1); g.fillRoundedRect(x - 3, y - 3, w + 6, 24, 8);
+    g.fillStyle(0x4a1a1a, 1); g.fillRect(x, y, w, 18);
+    g.fillStyle(0xe0302a, 1); g.fillRect(x, y, k, 18);
+    g.fillStyle(0xffffff, 0.3); g.fillRect(x, y + 1, k, 6);
     setT(this.bossT, `${boss.def.name}  ${Math.ceil(boss.hp)}`);
-    this.bossT.setY(y + 7);
   }
 
-  overlay(w, h) {
-    const items = [];
-    const dim = this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.55).setInteractive();
-    const g = this.add.graphics();
-    g.fillStyle(0xf6ecd0, 1); g.fillRoundedRect(W / 2 - w / 2, H / 2 - h / 2, w, h, 14);
-    g.lineStyle(4, 0xc8262e, 1); g.strokeRoundedRect(W / 2 - w / 2, H / 2 - h / 2, w, h, 14);
-    g.lineStyle(1.5, 0x2b1a0e, 1); g.strokeRoundedRect(W / 2 - w / 2 + 8, H / 2 - h / 2 + 8, w - 16, h - 16, 10);
-    items.push(dim, g);
-    return items;
+  // ---------- boards over the game ----------
+
+  // opens a board with a title; the game waits. Returns what puts things on it and what closes it.
+  open(w, h, title, color) {
+    const gs = this.gs, was = gs.paused, y = H / 2 - h / 2;
+    gs.modal = true;
+    if (!gs.over) gs.paused = true;
+    const items = this.modalItems = [this.add.rectangle(W / 2, H / 2, W, H, 0x1a0e14, 0.6).setInteractive(), this.add.image(W / 2, H / 2, Ui.board(this, w, h)).setScale(TS)];
+    items.push(text(this, W / 2, y + 56, title, 30, color || Ui.RED));
+    return {
+      top: y, close: () => { this.closeOverlay(); gs.paused = was; },
+      text: (dy, s, size, o) => items.push(text(this, W / 2, y + dy, s, size, Brush.INK, { b: true, ...o })),
+      button: (dx, dy, bw, label, f, fill) => items.push(makeButton(this, W / 2 + dx, y + dy, bw, 44, label, f, { size: 16, fill }).ct),
+    };
   }
 
   closeOverlay() {
     (this.modalItems || []).forEach(o => o.destroy());
     this.modalItems = null;
-    this.modal = false;
     this.gs.modal = false;
   }
 
   confirmExit() {
-    if (this.modal || this.gs.over) return;
-    this.modal = true; this.gs.modal = true;
-    const wasPaused = this.gs.paused;
-    this.gs.paused = true;
-    const items = this.overlay(460, 220);
-    items.push(this.add.text(W / 2, H / 2 - 60, 'Natrag u izbornik?', { fontFamily: FONT_T, fontSize: '28px', color: '#b8222a', fontStyle: 'bold' }).setOrigin(0.5));
-    items.push(this.add.text(W / 2, H / 2 - 18, 'Igra je spremljena na početku ovog vala\npa možeš nastaviti kasnije.', {
-      fontFamily: FONT, fontSize: '15px', color: '#2b1a0e', align: 'center',
-    }).setOrigin(0.5));
-    const yes = makeButton(this, W / 2 - 90, H / 2 + 55, 150, 44, 'Izađi', () => { this.scene.stop('Game'); this.scene.start('Menu'); });
-    const no = makeButton(this, W / 2 + 90, H / 2 + 55, 150, 44, 'Igraj dalje', () => { this.closeOverlay(); this.gs.paused = wasPaused; }, { fill: '#f2c21c' });
-    items.push(yes.ct, no.ct);
-    this.modalItems = items;
+    if (this.gs.modal || this.gs.over) return;
+    const o = this.open(480, 250, 'Natrag u izbornik?');
+    o.text(112, 'Igra je spremljena na početku ovog vala\npa možeš nastaviti kasnije.', 15);
+    o.button(-92, 188, 160, 'Izađi', () => { this.scene.stop('Game'); this.scene.start('Menu'); });
+    o.button(92, 188, 160, 'Igraj dalje', o.close, Ui.GOLD);
   }
 
   showHelp() {
-    if (this.modal || this.gs.over) return;
-    this.modal = true; this.gs.modal = true;
-    const wasPaused = this.gs.paused;
-    this.gs.paused = true;
-    const items = this.overlay(700, 560);
-    items.push(this.add.text(W / 2, H / 2 - 245, 'Kak se brani Gruntovec', { fontFamily: FONT_T, fontSize: '28px', color: '#b8222a', fontStyle: 'bold' }).setOrigin(0.5));
-    const body = [
+    if (this.gs.modal || this.gs.over) return;
+    const o = this.open(740, 640, 'Kak se brani Gruntovec');
+    o.text(320, [
       'Napadači idu putem do Dudekove hiže. Svaki koji uđe odnese jedno licitarsko srce (veliki šefovi 5, direktor 10).',
       '',
-      'Dudek – baca vile, brz i jeftin.          Regica – lonac pogađa sve oko sebe (ne i ptice).',
-      'Mamica – kune pa svi hodaju sporije.      Lovec Pepek – daleko, jako, probija pola oklopa.',
-      'Pčelinjak – ubodi peku 3 s, kroz oklop.   Kapelica – zvono udari sve u krugu i omami.',
+      'Dudek baca vile, brz je i jeftin. Regičin lonac pogađa sve oko sebe, ali ne i ptice.',
+      'Mamica kune pa svi hodaju sporije. Lovec Pepek puca daleko i jako i probija pola oklopa.',
+      'Ubodi iz pčelinjaka peku 3 s, i kroz oklop. Zvono kapelice udari sve u krugu i omami ih.',
       '',
-      'Poreznik, vepar, bager i komisija imaju oklop: vile, lonci i puška im manje škode,',
-      'a pčele, Mamica i zvono jednako. Vrane i jastreb lete prečacem preko polja – Regica ih ne doseže.',
+      'Poreznik, vepar, bager i komisija imaju oklop: vile, lonci i puška im manje škode, a pčele, Mamica i zvono jednako. Vrane i jastreb lete prečacem preko polja.',
       '',
-      'Svaki branitelj ima 4 razine. Prodaja vraća 70 %, a sve u istoj pauzi prije vala 100 %.',
-      'Pokreni val ranije za bonus. Između valova igra se sama spremi.',
-      'Godišnja doba se mijenjaju: proljeće, ljeto, jesen pa zima.',
+      'Svaki branitelj ima 4 razine. Na zadnjoj biraš jedan od dva puta (Q ili E) i natrag se ne može. Prodaja vraća 70 %, a u istoj pauzi prije vala 100 %.',
       '',
-      '1–6 branitelji  ·  U nadogradi  ·  X prodaj  ·  T način ciljanja  ·  Esc odustani',
-      'Razmak val  ·  P pauza  ·  F brzina  ·  M glazba  ·  kotačić / + − zum  ·  WASD, strelice ili povuci',
-    ].join('\n');
-    items.push(this.add.text(W / 2, H / 2 + 5, body, {
-      fontFamily: FONT, fontSize: '14px', color: '#2b1a0e', align: 'left', lineSpacing: 4, wordWrap: { width: 640 },
-    }).setOrigin(0.5));
-    const ok = makeButton(this, W / 2, H / 2 + 240, 180, 44, 'Razumijem', () => { this.closeOverlay(); this.gs.paused = wasPaused; }, { fill: '#f2c21c' });
-    items.push(ok.ct);
-    this.modalItems = items;
+      'Bodove nose ulovljeni napadači, odbijeni valovi, rani početak vala i srca koja ostanu na kraju. Igra se sprema između valova; za ljestvicu je moraš završiti u 4 sata od početka.',
+      '',
+      '1–6 branitelji  ·  Shift + klik više istih  ·  U nadogradi  ·  X prodaj  ·  T ciljanje  ·  Esc odustani',
+      'Razmak val  ·  P pauza  ·  F brzina  ·  M glazba  ·  kotačić ili + − zum  ·  WASD, strelice ili povuci',
+    ].join('\n'), 13.5, { gap: 3, wrap: 640 });
+    o.button(0, 578, 190, 'Razumijem', o.close, Ui.GOLD);
   }
 
   showEnd(win) {
-    const gs = this.gs;
+    const gs = this.gs, s = gs.stats, L = window.Leaderboard, counts = L && L.fresh(gs.run);
     this.closeOverlay();
-    this.modal = true;
-    const items = this.overlay(560, 400);
-    items.push(this.add.text(W / 2, H / 2 - 140, win ? 'Gruntovec je obranjen!' : 'Gruntovec je pal...', {
-      fontFamily: FONT_T, fontSize: '38px', color: win ? '#2e7a2a' : '#b8222a', fontStyle: 'bold',
-    }).setOrigin(0.5));
-    items.push(this.add.text(W / 2, H / 2 - 92, win
+    const o = this.open(600, 460, win ? 'Gruntovec je obranjen!' : 'Gruntovec je pal…', win ? '#2e7a2a' : Ui.RED);
+    o.text(104, win
       ? 'Dudek i Regica slave uz tamburice. Drug direktor je otišel nazad u grad!'
-      : 'Komisija je zauzela Dudekovu hižu. Ali bu još prilike!', {
-      fontFamily: FONT, fontSize: '15px', color: '#2b1a0e', align: 'center', wordWrap: { width: 480 },
-    }).setOrigin(0.5));
-    const s = gs.stats;
-    items.push(this.add.text(W / 2, H / 2 - 4, [
+      : 'Komisija je zauzela Dudekovu hižu. Ali bu još prilike!', 14.5, { wrap: 515 });
+    o.text(156, `${gs.points.toLocaleString('hr-HR')} bodova`, 30, { b: false });
+    o.text(262, [
       `Karta: ${gs.size.name}  ·  ${gs.diff.name}`,
       `Valova odbijeno: ${win ? gs.size.waves : Math.max(0, gs.waveNum - 1)} / ${gs.size.waves}`,
       `Ulovljeno napadača: ${s.kills}   ·   Pobjeglo: ${s.leaked}`,
       `Postavljeno branitelja: ${s.built}`,
       `Vrijeme igre: ${fmtTime(s.time)}   ·   Preostala srca: ${Math.max(0, gs.lives)}`,
-    ].join('\n'), { fontFamily: FONT, fontSize: '16px', color: '#2b1a0e', align: 'center', lineSpacing: 6 }).setOrigin(0.5));
-    const again = makeButton(this, W / 2 - 110, H / 2 + 135, 190, 48, 'Igraj opet', () => {
+      ...(counts || !L ? [] : ['Od početka je prošlo previše vremena za ljestvicu.']),
+    ].join('\n'), 15, { gap: 5 });
+    o.button(-168, 396, 158, 'Igraj opet', () => {
       this.scene.start('Game', { sizeKey: gs.cfg.sizeKey, diffKey: gs.cfg.diffKey, seed: (Math.random() * 1e9) | 0 });
-    }, { fill: '#f2c21c' });
-    const menu = makeButton(this, W / 2 + 110, H / 2 + 135, 190, 48, 'Izbornik', () => { this.scene.stop('Game'); this.scene.start('Menu'); });
-    items.push(again.ct, menu.ct);
-    this.modalItems = items;
+    }, Ui.GOLD);
+    if (L) o.button(0, 396, 158, 'Ljestvica', () => L.show('tower', 'Obrana Gruntovca'), '#a8dc7c');
+    o.button(L ? 168 : 0, 396, 158, 'Izbornik', () => { this.scene.stop('Game'); this.scene.start('Menu'); });
+    if (counts) L.gameOver({ game: 'tower', score: gs.points });
   }
 }
 
-function statLines(def, L, showNext) {
-  const f = (arr, unit = '', mul = 1, dec = 0) => {
-    const v = (arr[L] * mul).toFixed(dec);
-    const n = showNext ? ` → ${(arr[L + 1] * mul).toFixed(dec)}` : '';
-    return v + n + unit;
+// What a tower can do, one line each; with `next`, what it would be able to do after the upgrade.
+function statLines(st, next) {
+  const f = (k, unit = '', mul = 1, dec = 0) => {
+    const v = n => (n * mul).toFixed(dec).replace('.', ',');
+    return v(st[k]) + (next && next[k] !== st[k] ? ` → ${v(next[k])}` : '') + unit;
   };
   const out = [];
-  if (def.aura) out.push(`Usporava: ${f(def.slow, ' %', 100)}`, `Šteta: ${f(def.dps, '/s')}`);
-  else if (def.pulse) out.push(`Šteta: ${f(def.dmg)}`, `Zvoni svakih: ${f(def.period, ' s', 1, 1)}`, `Omami: ${f(def.stun, ' s', 1, 2)}`);
-  else if (def.proj === 'pcela') out.push(`Otrov: ${f(def.dps, '/s')} kroz 3 s`, `Pčela odjednom: ${f(def.targets)}`);
-  else out.push(`Šteta: ${f(def.dmg)}`, `Hitaca: ${f(def.rate, '/s', 1, 2)}`);
-  if (def.splash) out.push(`Prskanje: ${f(def.splash)}`);
-  out.push(`Domet: ${f(def.range)}`);
-  out.push(`Gađa ptice: ${def.air ? 'da' : 'ne'}`);
+  if (st.aura) out.push(`Usporava: ${f('slow', ' %', 100)}`, `Šteta: ${f('dps', '/s')}`);
+  else if (st.pulse) out.push(`Šteta: ${f('dmg')}`, `Zvoni svakih: ${f('period', ' s', 1, 1)}`, `Omami: ${f('stun', ' s', 1, 2)}`);
+  else if (st.proj === 'pcela') out.push(`Otrov: ${f('dps', '/s')} kroz 3 s`, `Pčela odjednom: ${f('targets')}`);
+  else out.push(`Šteta: ${f('dmg')}`, `Hitaca: ${f('rate', '/s', 1, 2)}`);
+  if (st.splash) out.push(`Prskanje: ${f('splash')}`);
+  out.push(`Domet: ${f('range')}${st.air ? '' : '  ·  ne gađa ptice'}`);
   return out;
 }

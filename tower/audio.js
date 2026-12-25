@@ -129,6 +129,7 @@ const Sound = {
       case 'regica': this.tone(220, t, 0.15, 'triangle', 0.25, null, 120); break;
       case 'lovec': this.noiseBurst(t, 0.18, 700, 0.8, 0.7, 'lowpass'); this.tone(90, t, 0.12, 'square', 0.15); break;
       case 'pcele': this.tone(300, t, 0.2, 'sawtooth', 0.04, null, 340); break;
+      case 'grom': this.noiseBurst(t, 0.5, 900, 0.7, 0.55, 'lowpass'); this.tone(1300, t, 0.12, 'sawtooth', 0.12, null, 180); break;
       case 'zvono':
         [1, 2.76, 5.4].forEach((m, i) => this.tone(392 * m, t, 1.2 - i * 0.3, 'sine', 0.18 / (i + 1)));
         break;

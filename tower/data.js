@@ -6,8 +6,6 @@ const TILE = 40;
 const VIEW = { x: 0, y: 44, w: 800, h: 724 };
 const PANEL_X = 800;
 const W = 1024, H = 768;
-const FONT = '"Trebuchet MS", "Segoe UI", sans-serif';
-const FONT_T = 'Georgia, "Times New Roman", serif';
 
 const SIZES = {
   mala: {
@@ -25,50 +23,83 @@ const SIZES = {
 };
 
 const DIFFS = {
-  lako: { name: 'Lako', hp: 0.8, gold: 1.15, lives: 30 },
-  normalno: { name: 'Normalno', hp: 1, gold: 1, lives: 20 },
-  tesko: { name: 'Teško', hp: 1.25, gold: 0.9, lives: 12 },
+  lako: { name: 'Lako', hp: 0.8, gold: 1.15, lives: 30, score: 0.7 },
+  normalno: { name: 'Normalno', hp: 1, gold: 1, lives: 20, score: 1 },
+  tesko: { name: 'Teško', hp: 1.25, gold: 0.9, lives: 12, score: 1.5 },
 };
 
-// lv arrays are per level (1..4); up[i] is the price of going from level i+1 to i+2.
+// Arrays are per level (1..3); up[i] is the price of going from level i+1 to i+2. The last level is a
+// choice between two ways, a and b: what a way says replaces the numbers of level 3.
 const TOWERS = {
   dudek: {
     name: 'Dudek', what: 'baca vile', key: '1', cost: 60, up: [70, 120, 200],
-    air: true, dmgType: 'phys', proj: 'vile',
-    dmg: [12, 21, 34, 54], rate: [1.2, 1.3, 1.45, 1.6], range: [130, 140, 152, 168],
+    air: true, proj: 'vile', pic: 'vile',
+    dmg: [12, 21, 34], rate: [1.2, 1.3, 1.45], range: [130, 140, 152],
     info: 'Brz i jeftin. Gađa i ptice.',
+    ways: {
+      a: { name: 'Zlatne vile', info: 'Jedne vile, ali kakve!', pic: 'zlatne', dmg: 54, rate: 1.6, range: 168 },
+      b: { name: 'Troje vile', info: 'Baca na troje odjednom.', dmg: 28, rate: 1.5, range: 155, targets: 3 },
+    },
   },
   regica: {
     name: 'Regica', what: 'baca lonce', key: '2', cost: 100, up: [110, 180, 300],
-    air: false, dmgType: 'phys', proj: 'lonac',
-    dmg: [24, 40, 64, 100], rate: [0.6, 0.65, 0.7, 0.78], range: [120, 130, 142, 155], splash: [50, 56, 62, 72],
+    air: false, proj: 'lonac', pic: 'lonac',
+    dmg: [24, 40, 64], rate: [0.6, 0.65, 0.7], range: [120, 130, 142], splash: [50, 56, 62],
     info: 'Lonac pogađa sve oko sebe. Ne doseže ptice.',
+    ways: {
+      a: { name: 'Svatovski kotel', info: 'Najveći lonac u selu.', pic: 'kotel', dmg: 100, rate: 0.78, range: 155, splash: 72 },
+      b: { name: 'Ljuti paprikaš', info: 'Peče na putu, i kroz oklop.', pic: 'paprikas', dmg: 60, rate: 0.7, range: 145, splash: 62, burn: 45, burnFor: 3 },
+    },
   },
   mamica: {
     name: 'Mamica', what: 'kune i usporava', key: '3', cost: 90, up: [100, 160, 260],
-    air: true, dmgType: 'magic', aura: true,
-    dps: [3, 6, 10, 16], slow: [0.35, 0.45, 0.52, 0.6], range: [95, 105, 116, 130],
+    air: true, aura: true,
+    dps: [3, 6, 10], slow: [0.35, 0.45, 0.52], range: [95, 105, 116],
     info: 'Svi u blizini hodaju sporije od straha.',
+    ways: {
+      a: { name: 'Strašna kletva', info: 'Od nje se noge odsijeku.', dps: 16, slow: 0.6, range: 130 },
+      b: { name: 'Blagoslov', info: 'Branitelji u krugu rade 25 % brže.', dps: 10, slow: 0.5, range: 125, bless: 1.25 },
+    },
   },
   lovec: {
     name: 'Lovec Pepek', what: 'puca iz puške', key: '4', cost: 150, up: [150, 250, 400],
-    air: true, dmgType: 'phys', proj: 'metak', pierce: true, mode: 'jaki',
-    dmg: [62, 112, 185, 300], rate: [0.42, 0.46, 0.5, 0.56], range: [210, 230, 252, 280],
+    air: true, proj: 'metak', mode: 'jaki',
+    dmg: [62, 112, 185], rate: [0.42, 0.46, 0.5], range: [210, 230, 252],
     info: 'Daleko i jako. Probija pola oklopa.',
+    ways: {
+      a: { name: 'Dalekozor', info: 'Vidi i pogađa preko pol karte.', dmg: 300, rate: 0.56, range: 280 },
+      b: { name: 'Dvocijevka', info: 'Sačma pogađa i sve oko mete.', dmg: 130, rate: 0.7, range: 200, spread: 48 },
+    },
   },
   pcele: {
     name: 'Pčelinjak', what: 'pušta pčele', key: '5', cost: 120, up: [130, 200, 320],
-    air: true, dmgType: 'magic', proj: 'pcela',
-    dps: [8, 14, 23, 36], rate: [1, 1.05, 1.1, 1.2], targets: [2, 3, 3, 4], range: [120, 130, 142, 155],
+    air: true, proj: 'pcela', pic: 'pcela',
+    dps: [8, 14, 23], rate: [1, 1.05, 1.1], targets: [2, 3, 3], range: [120, 130, 142],
     info: 'Ubodi peku 3 sekunde. Oklop ne pomaže.',
+    ways: {
+      a: { name: 'Velika pčelinja hiža', info: 'Cijeli rojevi, svaki na svoju metu.', dps: 36, rate: 1.2, targets: 4, range: 155 },
+      b: { name: 'Stršljeni', info: 'Jedan ubod vrijedi za tri.', pic: 'strsljen', dps: 90, rate: 1, targets: 1, range: 150 },
+    },
   },
   zvono: {
     name: 'Kapelica', what: 'zvono omami', key: '6', cost: 200, up: [200, 320, 500],
-    air: true, dmgType: 'magic', pulse: true,
-    dmg: [40, 70, 112, 175], period: [3, 2.8, 2.6, 2.3], stun: [0.3, 0.4, 0.5, 0.65], range: [110, 120, 132, 146],
+    air: true, pulse: true,
+    dmg: [40, 70, 112], period: [3, 2.8, 2.6], stun: [0.3, 0.4, 0.5], range: [110, 120, 132],
     info: 'Zvono udari sve u krugu i na tren ih skameni.',
+    ways: {
+      a: { name: 'Zlatno zvono', info: 'Čuje se do Koprivnice.', dmg: 175, period: 2.3, stun: 0.65, range: 146 },
+      b: { name: 'Zvono protiv tuče', info: 'Grom u najjačega i još četvero.', dmg: 400, period: 2.4, stun: 0.4, range: 180, bolt: 5 },
+    },
   },
 };
+const TOP_LEVEL = 3;
+
+// All the numbers of a tower at a level (0..3), arrays resolved; way is a or b on the top level.
+function towerStats(type, level, way) {
+  const def = TOWERS[type], out = { ...def };
+  for (const k in def) if (Array.isArray(def[k]) && k !== 'up') out[k] = def[k][Math.min(level, TOP_LEVEL - 1)];
+  return level >= TOP_LEVEL ? { ...out, ...def.ways[way] } : out;
+}
 const TOWER_ORDER = ['dudek', 'regica', 'mamica', 'lovec', 'pcele', 'zvono'];
 const MODES = { prvi: 'Prvi', zadnji: 'Zadnji', jaki: 'Najjači', blizu: 'Najbliži' };
 const MODE_ORDER = ['prvi', 'zadnji', 'jaki', 'blizu'];
@@ -174,12 +205,16 @@ function mulberry32(a) {
   };
 }
 
-const SEASONS = [
-  { name: 'Proljeće', grass: '#8cc45a', grass2: '#76b04a', dirt: '#b98a55' },
-  { name: 'Ljeto', grass: '#a8c84e', grass2: '#93b542', dirt: '#c49a5c' },
-  { name: 'Jesen', grass: '#b0a24c', grass2: '#9b8a3e', dirt: '#9c6b40' },
-  { name: 'Zima', grass: '#eef2f6', grass2: '#dde6ee', dirt: '#a88d78' },
-];
+// Points for the leaderboard, times the difficulty's `score`. The Worker refuses a score above the
+// limits it has for 'tower' in LB_GAMES, so work those out again when anything here goes up.
+const POINTS = {
+  kill: type => (type === 'direktor' ? 5000 : ENEMIES[type].bounty * 10),
+  wave: w => 50 * w,
+  early: 5,     // for every second a wave is called early
+  life: 500,    // for every heart left at the end of a game that was won
+};
+
+const SEASONS = ['Proljeće', 'Ljeto', 'Jesen', 'Zima'];
 
 function seasonFor(size, w) {
   return Math.min(3, Math.floor((w - 1) / size.waves * 4));

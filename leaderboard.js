@@ -3,6 +3,8 @@
 //
 //   Leaderboard.start('kungfu')  -> call when a new run starts: gets the
 //     signed run token the Worker needs before it accepts a score.
+//     It returns a promise of the token, for games that are saved and continued:
+//   Leaderboard.resume('tower', token) -> goes on with a saved run.
 //   Leaderboard.gameOver({ game: 'kungfu', score: 12345, name: 'Nenad' })
 //     -> Promise; if the score makes a board, asks for a name and saves it.
 //   Leaderboard.show('kungfu')   -> Promise; just shows the boards.
@@ -17,6 +19,7 @@
   })();
   const NAME_KEY = 'cinober.leaderboard.name';
   const SIZE = 10;
+  const TOKEN_TTL = 4 * 3600 * 1000;
   const PERIODS = [['day', 'Danas'], ['month', 'Ovaj mjesec'], ['year', 'Ova godina'], ['all', 'Svih vremena']];
 
   const css = `
@@ -83,8 +86,12 @@
   // The current run's token per game, as a promise (null if the Worker was unreachable).
   const runs = {};
   function start(game) {
-    runs[game] = post('start', { game }).then(r => r.token, () => null);
+    return runs[game] = post('start', { game }).then(r => r.token, () => null);
   }
+  // Goes on with a run whose token was kept in a saved game; null for a run that can't be scored.
+  function resume(game, token) { runs[game] = Promise.resolve(token || null); }
+  // Can a saved run { token, born } still be scored? born: Date.now() when it was started.
+  const fresh = run => !!(run && run.token) && Date.now() - run.born < TOKEN_TTL; // as LB_TOKEN_TTL in the Worker
 
   // Mirrors the server: equal scores rank below the ones already there.
   const makes = (list, score) => list.filter(r => r.score >= score).length < SIZE;
@@ -240,5 +247,5 @@
     return b;
   }
 
-  window.Leaderboard = { start, gameOver, show, button };
+  window.Leaderboard = { start, resume, fresh, gameOver, show, button };
 })();
