@@ -97,18 +97,20 @@ document.addEventListener('DOMContentLoaded', () => {
         return `${sign}${value}% u 5 dana`;
     }
 
-    async function fetchGoogleSP500() {
-        // Use your Cloudflare Worker as a proxy for stock data
-        // The worker will fetch from Yahoo Finance without CORS issues
-        const url = 'https://worker1.nenad-c1f.workers.dev/?cmd=sp500';
+    async function fetchPrice(url, field) {
+        const response = await fetch(url);
+        if (!response.ok) throw new Error(`${url} -> ${response.status}`);
+        const price = parseFloat((await response.json())[field]);
+        if (!(price > 0)) throw new Error('Invalid price');
+        return price;
+    }
 
+    // TradingView lets browsers read its quotes directly. The Worker is only the fallback, because
+    // Cboe and Yahoo often refuse requests from Cloudflare.
+    async function fetchSP500() {
         try {
-            const response = await fetch(url);
-            if (!response.ok) throw new Error('Worker error');
-            const data = await response.json();
-            const price = parseFloat(data.price || data.regularMarketPrice);
-            if (!price || isNaN(price)) throw new Error('Invalid price');
-            return price;
+            return await fetchPrice('https://scanner.tradingview.com/symbol?symbol=SP:SPX&fields=close', 'close')
+                .catch(() => fetchPrice('https://worker1.nenad-c1f.workers.dev/?cmd=sp500', 'price'));
         } catch (error) {
             console.error('Failed to fetch S&P 500:', error.message);
             throw error;
@@ -244,7 +246,7 @@ document.addEventListener('DOMContentLoaded', () => {
             })(),
             (async () => {
                 try {
-                    const currentSp = await fetchGoogleSP500();
+                    const currentSp = await fetchSP500();
                     const close5dBack = await fetchSP500Close5dBack(currentSp);
                     const spPct5d = close5dBack ? ((currentSp - close5dBack) / close5dBack) * 100 : null;
 
