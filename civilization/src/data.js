@@ -1,212 +1,217 @@
-// Static game data: terrain, resources, units, buildings, technologies, edicts, civilizations.
+// Static game data: terrain, resources, units, buildings, technologies, edicts, peoples.
 // Everything here is plain data so the rules engine can also run headless (see tools/sim.js).
 
 var TILE = 32;
 var MAX_TURNS = 300;
 
 var TERRAIN = {
-  ocean:     { name: 'Ocean',     food: 1, prod: 0, gold: 1, move: 99, def: 0,    water: true, color: 0x1b4a85 },
-  coast:     { name: 'Coast',     food: 2, prod: 0, gold: 1, move: 99, def: 0,    water: true, color: 0x2e78b8 },
-  grass:     { name: 'Grassland', food: 2, prod: 0, gold: 0, move: 1,  def: 0,    color: 0x5c9e3c },
-  plains:    { name: 'Plains',    food: 1, prod: 1, gold: 0, move: 1,  def: 0,    color: 0xa9a24c },
-  desert:    { name: 'Desert',    food: 0, prod: 1, gold: 0, move: 1,  def: 0,    color: 0xdcc47e },
-  tundra:    { name: 'Tundra',    food: 1, prod: 0, gold: 0, move: 1,  def: 0,    color: 0x93a093 },
-  snow:      { name: 'Snow',      food: 0, prod: 0, gold: 0, move: 1,  def: 0,    color: 0xe8eef2 },
-  forest:    { name: 'Forest',    food: 1, prod: 2, gold: 0, move: 2,  def: 0.25, color: 0x2f6a2c },
-  hills:     { name: 'Hills',     food: 1, prod: 1, gold: 0, move: 2,  def: 0.5,  color: 0x8f804f },
-  mountains: { name: 'Mountains', food: 0, prod: 1, gold: 0, move: 3,  def: 1.0,  noCity: true, color: 0x7a736c },
+  ocean:     { name: 'Duboka Drava',       food: 1, prod: 0, gold: 1, move: 99, def: 0,    water: true, color: 0x1b4a85 },
+  coast:     { name: 'Dravski plićak',     food: 2, prod: 0, gold: 1, move: 99, def: 0,    water: true, color: 0x2e78b8 },
+  grass:     { name: 'Livada',             food: 2, prod: 0, gold: 0, move: 1,  def: 0,    color: 0x5c9e3c },
+  plains:    { name: 'Polje',              food: 1, prod: 1, gold: 0, move: 1,  def: 0,    color: 0xa9a24c },
+  desert:    { name: 'Đurđevački pijesci', food: 0, prod: 1, gold: 0, move: 1,  def: 0,    color: 0xdcc47e },
+  tundra:    { name: 'Pustara',            food: 1, prod: 0, gold: 0, move: 1,  def: 0,    color: 0x93a093 },
+  snow:      { name: 'Snježno polje',      food: 0, prod: 0, gold: 0, move: 1,  def: 0,    color: 0xe8eef2 },
+  forest:    { name: 'Repaška šuma',       food: 1, prod: 2, gold: 0, move: 2,  def: 0.25, color: 0x2f6a2c },
+  hills:     { name: 'Bilogorski brijeg',  food: 1, prod: 1, gold: 0, move: 2,  def: 0.5,  color: 0x8f804f },
+  mountains: { name: 'Kalničke stijene',   food: 0, prod: 1, gold: 0, move: 3,  def: 1.0,  noCity: true, color: 0x7a736c },
 };
 
 // kind: food (counts for food variety), luxury (+1 happiness everywhere when connected),
 // strategic (yields a stockpiled good). A resource is "connected" when its improvement is built
 // and the tile lies inside your borders.
 var RESOURCES = {
-  wheat:  { name: 'Wheat',  icon: '🌾', on: ['grass', 'plains'],              food: 2, imp: 'farm',    kind: 'food' },
-  cattle: { name: 'Cattle', icon: '🐄', on: ['grass', 'plains'],              food: 1, prod: 1, imp: 'pasture', kind: 'food' },
-  fish:   { name: 'Fish',   icon: '🐟', on: ['coast'],                        food: 2, imp: null,      kind: 'food' },
-  horses: { name: 'Horses', icon: '🐎', on: ['plains', 'grass', 'tundra'],    prod: 1, imp: 'pasture', kind: 'strategic', good: 'horses', amount: 1 },
-  iron:   { name: 'Iron',   icon: '🔩', on: ['hills', 'mountains', 'desert'], prod: 1, imp: 'mine',    kind: 'strategic', good: 'iron', amount: 3 },
-  stone:  { name: 'Stone',  icon: '🪨', on: ['hills', 'plains', 'desert'],    prod: 1, imp: 'quarry',  kind: 'strategic', good: 'stone', amount: 2 },
-  gold:   { name: 'Gold',   icon: '💰', on: ['hills', 'desert', 'mountains'], gold: 3, imp: 'mine',    kind: 'luxury' },
-  gems:   { name: 'Gems',   icon: '💎', on: ['hills', 'forest', 'mountains'], gold: 2, imp: 'mine',    kind: 'luxury' },
-  wine:   { name: 'Wine',   icon: '🍇', on: ['grass', 'plains', 'hills'],     gold: 2, imp: 'farm',    kind: 'luxury' },
-  spices: { name: 'Spices', icon: '🌶️', on: ['grass', 'forest'],             gold: 2, food: 1, imp: 'farm', kind: 'luxury' },
-  furs:   { name: 'Furs',   icon: '🦊', on: ['forest', 'tundra'],             gold: 2, imp: 'lumber',  kind: 'luxury' },
+  wheat:  { name: 'Pšenica',       icon: '🌾', on: ['grass', 'plains'],              food: 2, imp: 'farm',    kind: 'food' },
+  cattle: { name: 'Goveda',        icon: '🐄', on: ['grass', 'plains'],              food: 1, prod: 1, imp: 'pasture', kind: 'food' },
+  fish:   { name: 'Riba',          icon: '🐟', on: ['coast'],                        food: 2, imp: null,      kind: 'food' },
+  horses: { name: 'Konji',         icon: '🐎', on: ['plains', 'grass', 'tundra'],    prod: 1, imp: 'pasture', kind: 'strategic', good: 'horses', amount: 1 },
+  iron:   { name: 'Željezo',       icon: '🔩', on: ['hills', 'mountains', 'desert'], prod: 1, imp: 'mine',    kind: 'strategic', good: 'iron', amount: 3 },
+  stone:  { name: 'Kamen',         icon: '🪨', on: ['hills', 'plains', 'desert'],    prod: 1, imp: 'quarry',  kind: 'strategic', good: 'stone', amount: 2 },
+  gold:   { name: 'Zlato',         icon: '💰', on: ['hills', 'desert', 'mountains'], gold: 3, imp: 'mine',    kind: 'luxury' },
+  gems:   { name: 'Drago kamenje', icon: '💎', on: ['hills', 'forest', 'mountains'], gold: 2, imp: 'mine',    kind: 'luxury' },
+  wine:   { name: 'Vino',          icon: '🍇', on: ['grass', 'plains', 'hills'],     gold: 2, imp: 'farm',    kind: 'luxury' },
+  spices: { name: 'Paprika',       icon: '🌶️', on: ['grass', 'forest'],             gold: 2, food: 1, imp: 'farm', kind: 'luxury' },
+  furs:   { name: 'Krzno',         icon: '🦊', on: ['forest', 'tundra'],             gold: 2, imp: 'lumber',  kind: 'luxury' },
 };
 
 var GOODS = {
-  wood:   { name: 'Wood',   icon: '🪵', price: 2 },
-  stone:  { name: 'Stone',  icon: '🪨', price: 3 },
-  iron:   { name: 'Iron',   icon: '🔩', price: 4 },
-  horses: { name: 'Horses', icon: '🐎', price: 4 },
+  wood:   { name: 'Drvo',    icon: '🪵', price: 2 },
+  stone:  { name: 'Kamen',   icon: '🪨', price: 3 },
+  iron:   { name: 'Željezo', icon: '🔩', price: 4 },
+  horses: { name: 'Konji',   icon: '🐎', price: 4 },
 };
 
 var IMPROVEMENTS = {
-  farm:    { name: 'Farm',        turns: 4, on: ['grass', 'plains', 'desert', 'tundra'], tech: null },
-  mine:    { name: 'Mine',        turns: 5, on: ['hills'], tech: null },
-  lumber:  { name: 'Lumber Camp', turns: 4, on: ['forest'], tech: null },
-  quarry:  { name: 'Quarry',      turns: 5, on: ['hills'], tech: 'masonry' },
-  pasture: { name: 'Pasture',     turns: 4, on: [], tech: 'horseback' },
-  road:    { name: 'Road',        turns: 2, on: null, tech: null },
+  farm:    { name: 'Njiva',     turns: 4, on: ['grass', 'plains', 'desert', 'tundra'], tech: null },
+  mine:    { name: 'Rudnik',    turns: 5, on: ['hills'], tech: null },
+  lumber:  { name: 'Sječa',     turns: 4, on: ['forest'], tech: null },
+  quarry:  { name: 'Kamenolom', turns: 5, on: ['hills'], tech: 'masonry' },
+  pasture: { name: 'Pašnjak',   turns: 4, on: [], tech: 'horseback' },
+  road:    { name: 'Cesta',     turns: 2, on: null, tech: null },
 };
 
+// acc is the accusative, for use in sentences; every name is masculine because the messages rely on it.
 // atk/def/moves. Goods are consumed when the unit is finished.
 var UNITS = {
-  settler:   { name: 'Settler',   icon: '🏕️', cost: 30,  atk: 0,  def: 1,  moves: 1, civilian: true, settler: true },
-  worker:    { name: 'Worker',    icon: '⛏️', cost: 20,  atk: 0,  def: 0,  moves: 1, civilian: true, worker: true },
-  scout:     { name: 'Scout',     icon: '🔭', cost: 12,  atk: 0,  def: 1,  moves: 2, civilian: true, sight: 2 },
-  warrior:   { name: 'Warrior',   icon: '🪓', cost: 10,  atk: 1,  def: 1,  moves: 1, obs: 'swordsman' },
-  archer:    { name: 'Archer',    icon: '🏹', cost: 25,  atk: 3,  def: 2,  moves: 1, tech: 'archery', obs: 'musketman', goods: { wood: 3 } },
-  spearman:  { name: 'Spearman',  icon: '🔱', cost: 20,  atk: 1,  def: 2,  moves: 1, tech: 'bronze', antiMounted: true, obs: 'pikeman' },
-  horseman:  { name: 'Horseman',  icon: '🐎', cost: 20,  atk: 2,  def: 1,  moves: 2, tech: 'horseback', mounted: true, obs: 'knight', goods: { horses: 2 } },
-  swordsman: { name: 'Swordsman', icon: '⚔️', cost: 30,  atk: 4,  def: 2,  moves: 1, tech: 'ironworking', obs: 'musketman', goods: { iron: 4 } },
-  catapult:  { name: 'Catapult',  icon: '☄️', cost: 40,  atk: 6,  def: 1,  moves: 1, tech: 'mathematics', siege: true, obs: 'cannon', goods: { wood: 8 } },
-  pikeman:   { name: 'Pikeman',   icon: '🛡️', cost: 30,  atk: 1,  def: 4,  moves: 1, tech: 'feudalism', antiMounted: true, obs: 'musketman', goods: { iron: 2 } },
-  knight:    { name: 'Knight',    icon: '🏇', cost: 45,  atk: 5,  def: 3,  moves: 2, tech: 'chivalry', mounted: true, obs: 'cavalry', goods: { horses: 2, iron: 3 } },
-  musketman: { name: 'Musketman', icon: '💂', cost: 45,  atk: 3,  def: 6,  moves: 1, tech: 'gunpowder', obs: 'rifleman', goods: { iron: 4 } },
-  cannon:    { name: 'Cannon',    icon: '💣', cost: 55,  atk: 8,  def: 1,  moves: 1, tech: 'metallurgy', siege: true, obs: 'artillery', goods: { iron: 8 } },
-  cavalry:   { name: 'Cavalry',   icon: '🐴', cost: 60,  atk: 8,  def: 3,  moves: 2, tech: 'militarytradition', mounted: true, obs: 'tank', goods: { horses: 3 } },
-  rifleman:  { name: 'Rifleman',  icon: '🎖️', cost: 60,  atk: 5,  def: 9,  moves: 1, tech: 'conscription', goods: { iron: 4 } },
-  artillery: { name: 'Artillery', icon: '🎯', cost: 80,  atk: 12, def: 2,  moves: 1, tech: 'machinetools', siege: true, goods: { iron: 10 } },
-  tank:      { name: 'Tank',      icon: '🚙', cost: 120, atk: 16, def: 8,  moves: 3, tech: 'automobile', goods: { iron: 15 } },
+  settler:   { name: 'Naseljenik', acc: 'naseljenika',   icon: '🏕️', cost: 30,  atk: 0,  def: 1,  moves: 1, civilian: true, settler: true },
+  worker:    { name: 'Radnik', acc: 'radnika',           icon: '⛏️', cost: 20,  atk: 0,  def: 0,  moves: 1, civilian: true, worker: true },
+  scout:     { name: 'Izviđač', acc: 'izviđača',         icon: '🔭', cost: 12,  atk: 0,  def: 1,  moves: 2, civilian: true, sight: 2 },
+  warrior:   { name: 'Ratnik', acc: 'ratnika',           icon: '🪓', cost: 10,  atk: 1,  def: 1,  moves: 1, obs: 'swordsman' },
+  archer:    { name: 'Strijelac', acc: 'strijelca',      icon: '🏹', cost: 25,  atk: 3,  def: 2,  moves: 1, tech: 'archery', obs: 'musketman', goods: { wood: 3 } },
+  spearman:  { name: 'Kopljanik', acc: 'kopljanika',     icon: '🔱', cost: 20,  atk: 1,  def: 2,  moves: 1, tech: 'bronze', antiMounted: true, obs: 'pikeman' },
+  horseman:  { name: 'Konjanik', acc: 'konjanika',       icon: '🐎', cost: 20,  atk: 2,  def: 1,  moves: 2, tech: 'horseback', mounted: true, obs: 'knight', goods: { horses: 2 } },
+  swordsman: { name: 'Mačevalac', acc: 'mačevaoca',      icon: '⚔️', cost: 30,  atk: 4,  def: 2,  moves: 1, tech: 'ironworking', obs: 'musketman', goods: { iron: 4 } },
+  catapult:  { name: 'Katapult', acc: 'katapult',        icon: '☄️', cost: 40,  atk: 6,  def: 1,  moves: 1, tech: 'mathematics', siege: true, obs: 'cannon', goods: { wood: 8 } },
+  pikeman:   { name: 'Helebardnik', acc: 'helebardnika', icon: '🛡️', cost: 30,  atk: 1,  def: 4,  moves: 1, tech: 'feudalism', antiMounted: true, obs: 'musketman', goods: { iron: 2 } },
+  knight:    { name: 'Vitez', acc: 'viteza',             icon: '🏇', cost: 45,  atk: 5,  def: 3,  moves: 2, tech: 'chivalry', mounted: true, obs: 'cavalry', goods: { horses: 2, iron: 3 } },
+  musketman: { name: 'Mušketir', acc: 'mušketira',       icon: '💂', cost: 45,  atk: 3,  def: 6,  moves: 1, tech: 'gunpowder', obs: 'rifleman', goods: { iron: 4 } },
+  cannon:    { name: 'Top', acc: 'top',                  icon: '💣', cost: 55,  atk: 8,  def: 1,  moves: 1, tech: 'metallurgy', siege: true, obs: 'artillery', goods: { iron: 8 } },
+  cavalry:   { name: 'Husar', acc: 'husara',             icon: '🐴', cost: 60,  atk: 8,  def: 3,  moves: 2, tech: 'militarytradition', mounted: true, obs: 'tank', goods: { horses: 3 } },
+  rifleman:  { name: 'Puškar', acc: 'puškara',           icon: '🎖️', cost: 60,  atk: 5,  def: 9,  moves: 1, tech: 'conscription', goods: { iron: 4 } },
+  artillery: { name: 'Teški top', acc: 'teški top',      icon: '🎯', cost: 80,  atk: 12, def: 2,  moves: 1, tech: 'machinetools', siege: true, goods: { iron: 10 } },
+  tank:      { name: 'Tenk', acc: 'tenk',                icon: '🚙', cost: 120, atk: 16, def: 8,  moves: 3, tech: 'automobile', goods: { iron: 15 } },
 };
 
 // fx keys: foodPct, prodPct, goldPct, sciPct, happy, housing, walls, granary, veteran, waterFood, waterGold, wood
 var BUILDINGS = {
-  palace:      { name: 'Palace',         cost: 0,   upkeep: 0, fx: { happy: 1 }, noBuild: true, desc: 'Capital. +1 happy, +3 commerce.' },
-  granary:     { name: 'Granary',        cost: 40,  upkeep: 1, tech: 'pottery',     goods: { wood: 6 },  fx: { granary: true }, desc: 'Keeps half the food when the city grows.' },
-  barracks:    { name: 'Barracks',       cost: 30,  upkeep: 1, tech: null,          goods: { wood: 5 },  fx: { veteran: true }, desc: 'New military units are veterans (+50%).' },
-  sawmill:     { name: 'Sawmill',        cost: 35,  upkeep: 1, tech: 'bronze',      goods: { stone: 4 }, fx: { wood: 2, prodPct: 10 }, desc: '+2 wood per turn, +10% production.' },
-  walls:       { name: 'City Walls',     cost: 50,  upkeep: 1, tech: 'masonry',     goods: { stone: 15 }, fx: { walls: true }, desc: '+100% defence for units in the city.' },
-  temple:      { name: 'Temple',         cost: 35,  upkeep: 1, tech: 'ceremonial',  goods: { stone: 6 }, fx: { happy: 2 }, desc: '+2 happy.' },
-  library:     { name: 'Library',        cost: 60,  upkeep: 1, tech: 'writing',     goods: { wood: 10 }, fx: { sciPct: 50 }, desc: '+50% science.' },
-  marketplace: { name: 'Marketplace',    cost: 60,  upkeep: 1, tech: 'currency',    goods: { wood: 10 }, fx: { goldPct: 50, happy: 1 }, desc: '+50% gold, +1 happy.' },
-  harbor:      { name: 'Harbor',         cost: 50,  upkeep: 1, tech: 'pottery',     goods: { wood: 12 }, fx: { waterFood: 1 }, coastal: true, desc: '+1 food on water tiles.' },
-  colosseum:   { name: 'Colosseum',      cost: 70,  upkeep: 2, tech: 'construction', goods: { stone: 20 }, fx: { happy: 3 }, desc: '+3 happy.' },
-  aqueduct:    { name: 'Aqueduct',       cost: 70,  upkeep: 1, tech: 'engineering', goods: { stone: 20 }, fx: { housing: 8 }, desc: 'Housing limit +8 (8 → 16).' },
-  forge:       { name: 'Forge',          cost: 80,  upkeep: 1, tech: 'ironworking', goods: { stone: 10, wood: 10 }, fx: { prodPct: 25, iron: 1 }, desc: '+25% production, +1 iron per turn.' },
-  cathedral:   { name: 'Cathedral',      cost: 100, upkeep: 2, tech: 'monotheism',  goods: { stone: 25 }, fx: { happy: 3 }, desc: '+3 happy.' },
-  university:  { name: 'University',     cost: 120, upkeep: 2, tech: 'university',  goods: { wood: 15, stone: 10 }, fx: { sciPct: 50 }, req: 'library', desc: '+50% science (needs Library).' },
-  bank:        { name: 'Bank',           cost: 100, upkeep: 2, tech: 'banking',     goods: { stone: 10 }, fx: { goldPct: 30 }, req: 'marketplace', desc: '+30% gold (needs Marketplace).' },
-  sewer:       { name: 'Sewer System',   cost: 120, upkeep: 2, tech: 'sanitation',  goods: { stone: 20, iron: 5 }, fx: { housing: 10 }, req: 'aqueduct', desc: 'Housing limit +10 (needs Aqueduct).' },
-  factory:     { name: 'Factory',        cost: 180, upkeep: 3, tech: 'industrialization', goods: { iron: 20 }, fx: { prodPct: 50, iron: 2 }, desc: '+50% production, +2 iron per turn.' },
-  stockexchange: { name: 'Stock Exchange', cost: 150, upkeep: 3, tech: 'economics', goods: { stone: 15 }, fx: { goldPct: 40 }, req: 'bank', desc: '+40% gold (needs Bank).' },
-  powerplant:  { name: 'Power Plant',    cost: 160, upkeep: 3, tech: 'electricity', goods: { iron: 15 }, fx: { prodPct: 30 }, req: 'factory', desc: '+30% production (needs Factory).' },
-  researchlab: { name: 'Research Lab',   cost: 180, upkeep: 3, tech: 'computers',   goods: { iron: 10 }, fx: { sciPct: 75 }, req: 'university', desc: '+75% science (needs University).' },
+  palace:      { name: 'Općina',       cost: 0,   upkeep: 0, fx: { happy: 1 }, noBuild: true, desc: 'Glavno mjesto. +1 sreće, +3 trgovine.' },
+  granary:     { name: 'Žitnica',      cost: 40,  upkeep: 1, tech: 'pottery',     goods: { wood: 6 },  fx: { granary: true }, desc: 'Čuva pola hrane kad mjesto naraste.' },
+  barracks:    { name: 'Vojarna',      cost: 30,  upkeep: 1, tech: null,          goods: { wood: 5 },  fx: { veteran: true }, desc: 'Nove vojne jedinice su prekaljene (+50%).' },
+  sawmill:     { name: 'Pilana',       cost: 35,  upkeep: 1, tech: 'bronze',      goods: { stone: 4 }, fx: { wood: 2, prodPct: 10 }, desc: '+2 drva po potezu, +10% proizvodnje.' },
+  walls:       { name: 'Zidine',       cost: 50,  upkeep: 1, tech: 'masonry',     goods: { stone: 15 }, fx: { walls: true }, desc: '+100% obrane jedinicama u mjestu.' },
+  temple:      { name: 'Kapelica',     cost: 35,  upkeep: 1, tech: 'ceremonial',  goods: { stone: 6 }, fx: { happy: 2 }, desc: '+2 sreće.' },
+  library:     { name: 'Knjižnica',    cost: 60,  upkeep: 1, tech: 'writing',     goods: { wood: 10 }, fx: { sciPct: 50 }, desc: '+50% znanosti.' },
+  marketplace: { name: 'Tržnica',      cost: 60,  upkeep: 1, tech: 'currency',    goods: { wood: 10 }, fx: { goldPct: 50, happy: 1 }, desc: '+50% zlata, +1 sreće.' },
+  harbor:      { name: 'Pristanište',  cost: 50,  upkeep: 1, tech: 'pottery',     goods: { wood: 12 }, fx: { waterFood: 1 }, coastal: true, desc: '+1 hrane na vodenim poljima.' },
+  colosseum:   { name: 'Sajmište',     cost: 70,  upkeep: 2, tech: 'construction', goods: { stone: 20 }, fx: { happy: 3 }, desc: '+3 sreće.' },
+  aqueduct:    { name: 'Vodovod',      cost: 70,  upkeep: 1, tech: 'engineering', goods: { stone: 20 }, fx: { housing: 8 }, desc: 'Kuće za još 8 ljudi (8 → 16).' },
+  forge:       { name: 'Kovačnica',    cost: 80,  upkeep: 1, tech: 'ironworking', goods: { stone: 10, wood: 10 }, fx: { prodPct: 25, iron: 1 }, desc: '+25% proizvodnje, +1 željeza po potezu.' },
+  cathedral:   { name: 'Župna crkva',  cost: 100, upkeep: 2, tech: 'monotheism',  goods: { stone: 25 }, fx: { happy: 3 }, desc: '+3 sreće.' },
+  university:  { name: 'Sveučilište',  cost: 120, upkeep: 2, tech: 'university',  goods: { wood: 15, stone: 10 }, fx: { sciPct: 50 }, req: 'library', desc: '+50% znanosti (treba Knjižnica).' },
+  bank:        { name: 'Banka',        cost: 100, upkeep: 2, tech: 'banking',     goods: { stone: 10 }, fx: { goldPct: 30 }, req: 'marketplace', desc: '+30% zlata (treba Tržnica).' },
+  sewer:       { name: 'Kanalizacija', cost: 120, upkeep: 2, tech: 'sanitation',  goods: { stone: 20, iron: 5 }, fx: { housing: 10 }, req: 'aqueduct', desc: 'Kuće za još 10 ljudi (treba Vodovod).' },
+  factory:     { name: 'Tvornica',     cost: 180, upkeep: 3, tech: 'industrialization', goods: { iron: 20 }, fx: { prodPct: 50, iron: 2 }, desc: '+50% proizvodnje, +2 željeza po potezu.' },
+  stockexchange: { name: 'Burza',        cost: 150, upkeep: 3, tech: 'economics', goods: { stone: 15 }, fx: { goldPct: 40 }, req: 'bank', desc: '+40% zlata (treba Banka).' },
+  powerplant:  { name: 'Elektrana',    cost: 160, upkeep: 3, tech: 'electricity', goods: { iron: 15 }, fx: { prodPct: 30 }, req: 'factory', desc: '+30% proizvodnje (treba Tvornica).' },
+  researchlab: { name: 'Laboratorij',  cost: 180, upkeep: 3, tech: 'computers',   goods: { iron: 10 }, fx: { sciPct: 75 }, req: 'university', desc: '+75% znanosti (treba Sveučilište).' },
 };
 
 // World wonders: one per world. gfx = empire-wide effects.
 var WONDERS = {
-  pyramids:    { name: 'Pyramids',          cost: 160, tech: 'masonry',    goods: { stone: 40 }, fx: { prodPct: 25 }, desc: '+25% production in this city.' },
-  colossus:    { name: 'Colossus',          cost: 140, tech: 'bronze',     goods: { iron: 15 }, fx: { waterGold: 1 }, coastal: true, desc: '+1 gold on water tiles here.' },
-  gardens:     { name: 'Hanging Gardens',   cost: 180, tech: 'pottery',    goods: { stone: 30 }, gfx: { happy: 1 }, desc: '+1 happy in all your cities.' },
-  greatlibrary:{ name: 'Great Library',     cost: 220, tech: 'philosophy', goods: { wood: 30 }, fx: { sciPct: 100 }, desc: '+100% science in this city.' },
-  greatwall:   { name: 'Great Wall',        cost: 200, tech: 'construction', goods: { stone: 50 }, gfx: { walls: true }, desc: 'Acts as City Walls in all your cities.' },
-  chapel:      { name: "Michelangelo's Chapel", cost: 300, tech: 'monotheism', goods: { stone: 40 }, gfx: { happy: 2 }, desc: '+2 happy in all your cities.' },
-  copernicus:  { name: 'Copernicus Observatory', cost: 300, tech: 'university', goods: { wood: 30, stone: 20 }, gfx: { sciPct: 15 }, desc: '+15% science in all your cities.' },
-  smith:       { name: "Adam Smith's Trading Co.", cost: 400, tech: 'economics', goods: { stone: 30 }, gfx: { goldPct: 20 }, desc: '+20% gold in all your cities.' },
-  liberty:     { name: 'Statue of Liberty', cost: 450, tech: 'democracy',  goods: { iron: 30 }, gfx: { approval: 10 }, desc: 'All factions +10 approval (or +1 happy for AI).' },
-  hoover:      { name: 'Hoover Dam',        cost: 600, tech: 'electricity', goods: { iron: 50, stone: 50 }, gfx: { prodPct: 25 }, desc: '+25% production in all your cities.' },
+  pyramids:    { name: 'Stari grad Đurđevac',     cost: 160, tech: 'masonry',    goods: { stone: 40 }, fx: { prodPct: 25 }, desc: '+25% proizvodnje u ovom mjestu.' },
+  colossus:    { name: 'Velika dravska vodenica', cost: 140, tech: 'bronze',     goods: { iron: 15 }, fx: { waterGold: 1 }, coastal: true, desc: '+1 zlata na vodenim poljima ovog mjesta.' },
+  gardens:     { name: 'Viseće pelargonije',      cost: 180, tech: 'pottery',    goods: { stone: 30 }, gfx: { happy: 1 }, desc: '+1 sreće u svim tvojim mjestima.' },
+  greatlibrary:{ name: 'Velika čitaonica',        cost: 220, tech: 'philosophy', goods: { wood: 30 }, fx: { sciPct: 100 }, desc: '+100% znanosti u ovom mjestu.' },
+  greatwall:   { name: 'Koprivnički bedemi',      cost: 200, tech: 'construction', goods: { stone: 50 }, gfx: { walls: true }, desc: 'Vrijede kao Zidine u svim tvojim mjestima.' },
+  chapel:      { name: 'Hlebinska galerija',      cost: 300, tech: 'monotheism', goods: { stone: 40 }, gfx: { happy: 2 }, desc: '+2 sreće u svim tvojim mjestima.' },
+  copernicus:  { name: 'Kalnička zvjezdarnica',   cost: 300, tech: 'university', goods: { wood: 30, stone: 20 }, gfx: { sciPct: 15 }, desc: '+15% znanosti u svim tvojim mjestima.' },
+  smith:       { name: 'Veliki podravski sajam',  cost: 400, tech: 'economics', goods: { stone: 30 }, gfx: { goldPct: 20 }, desc: '+20% zlata u svim tvojim mjestima.' },
+  liberty:     { name: 'Kip pijetla',             cost: 450, tech: 'democracy',  goods: { iron: 30 }, gfx: { approval: 10 }, desc: '+10 zadovoljstva svih staleža (suparnicima +1 sreće).' },
+  hoover:      { name: 'Dravska hidroelektrana',  cost: 600, tech: 'electricity', goods: { iron: 50, stone: 50 }, gfx: { prodPct: 25 }, desc: '+25% proizvodnje u svim tvojim mjestima.' },
 };
 
 var PROJECTS = {
-  colony: { name: 'Space Colony Ship', cost: 1200, tech: 'spaceflight', goods: { iron: 80 }, desc: 'Launch a colony to Alpha Centauri. Completing it wins the game.' },
+  colony: { name: 'Svemirski brod', cost: 1200, tech: 'spaceflight', goods: { iron: 80 }, desc: 'Povedi naseljenike na Alfu Centauri. Tko ga dovrši, pobjeđuje.' },
 };
 
 var TECHS = {
-  bronze:      { name: 'Bronze Working',    req: [] },
-  pottery:     { name: 'Pottery',           req: [] },
-  alphabet:    { name: 'Alphabet',          req: [] },
-  archery:     { name: 'Archery',           req: [] },
-  masonry:     { name: 'Masonry',           req: [] },
-  horseback:   { name: 'Horseback Riding',  req: [] },
-  ceremonial:  { name: 'Ceremonial Burial', req: [] },
-  writing:     { name: 'Writing',           req: ['alphabet'] },
-  ironworking: { name: 'Iron Working',      req: ['bronze'] },
-  currency:    { name: 'Currency',          req: ['bronze'] },
-  mathematics: { name: 'Mathematics',       req: ['alphabet', 'masonry'] },
-  monarchy:    { name: 'Monarchy',          req: ['ceremonial', 'alphabet'] },
-  construction:{ name: 'Construction',      req: ['masonry', 'currency'] },
-  philosophy:  { name: 'Philosophy',        req: ['writing', 'monarchy'] },
-  feudalism:   { name: 'Feudalism',         req: ['monarchy', 'ironworking'] },
-  engineering: { name: 'Engineering',       req: ['construction', 'mathematics'] },
-  monotheism:  { name: 'Monotheism',        req: ['philosophy'] },
-  chivalry:    { name: 'Chivalry',          req: ['feudalism', 'horseback'] },
-  banking:     { name: 'Banking',           req: ['currency', 'philosophy'] },
-  university:  { name: 'University',        req: ['philosophy', 'mathematics'] },
-  invention:   { name: 'Invention',         req: ['engineering', 'university'] },
-  gunpowder:   { name: 'Gunpowder',         req: ['invention', 'ironworking'] },
-  democracy:   { name: 'Democracy',         req: ['banking', 'invention'] },
-  economics:   { name: 'Economics',         req: ['banking', 'university'] },
-  metallurgy:  { name: 'Metallurgy',        req: ['gunpowder', 'university'] },
-  militarytradition: { name: 'Military Tradition', req: ['chivalry', 'gunpowder'] },
-  steam:       { name: 'Steam Engine',      req: ['invention'] },
-  conscription:{ name: 'Conscription',      req: ['democracy', 'metallurgy'] },
-  industrialization: { name: 'Industrialization', req: ['steam', 'economics'] },
-  sanitation:  { name: 'Sanitation',        req: ['engineering', 'industrialization'] },
-  electricity: { name: 'Electricity',       req: ['metallurgy', 'industrialization'] },
-  machinetools:{ name: 'Machine Tools',     req: ['industrialization', 'conscription'] },
-  combustion:  { name: 'Combustion',        req: ['electricity', 'steam'] },
-  automobile:  { name: 'Automobile',        req: ['combustion', 'machinetools'] },
-  computers:   { name: 'Computers',         req: ['electricity', 'sanitation'] },
-  rocketry:    { name: 'Rocketry',          req: ['automobile', 'computers'] },
-  spaceflight: { name: 'Space Flight',      req: ['rocketry'] },
+  bronze:      { name: 'Obrada bronce',      req: [] },
+  pottery:     { name: 'Lončarstvo',         req: [] },
+  alphabet:    { name: 'Abeceda',            req: [] },
+  archery:     { name: 'Streličarstvo',      req: [] },
+  masonry:     { name: 'Zidarstvo',          req: [] },
+  horseback:   { name: 'Jahanje',            req: [] },
+  ceremonial:  { name: 'Obredi',             req: [] },
+  writing:     { name: 'Pismo',              req: ['alphabet'] },
+  ironworking: { name: 'Obrada željeza',     req: ['bronze'] },
+  currency:    { name: 'Novac',              req: ['bronze'] },
+  mathematics: { name: 'Matematika',         req: ['alphabet', 'masonry'] },
+  monarchy:    { name: 'Monarhija',          req: ['ceremonial', 'alphabet'] },
+  construction:{ name: 'Graditeljstvo',      req: ['masonry', 'currency'] },
+  philosophy:  { name: 'Filozofija',         req: ['writing', 'monarchy'] },
+  feudalism:   { name: 'Feudalizam',         req: ['monarchy', 'ironworking'] },
+  engineering: { name: 'Inženjerstvo',       req: ['construction', 'mathematics'] },
+  monotheism:  { name: 'Monoteizam',         req: ['philosophy'] },
+  chivalry:    { name: 'Viteštvo',           req: ['feudalism', 'horseback'] },
+  banking:     { name: 'Bankarstvo',         req: ['currency', 'philosophy'] },
+  university:  { name: 'Visoke škole',       req: ['philosophy', 'mathematics'] },
+  invention:   { name: 'Izumi',              req: ['engineering', 'university'] },
+  gunpowder:   { name: 'Barut',              req: ['invention', 'ironworking'] },
+  democracy:   { name: 'Demokracija',        req: ['banking', 'invention'] },
+  economics:   { name: 'Ekonomija',          req: ['banking', 'university'] },
+  metallurgy:  { name: 'Metalurgija',        req: ['gunpowder', 'university'] },
+  militarytradition: { name: 'Vojna tradicija',    req: ['chivalry', 'gunpowder'] },
+  steam:       { name: 'Parni stroj',        req: ['invention'] },
+  conscription:{ name: 'Novačenje',          req: ['democracy', 'metallurgy'] },
+  industrialization: { name: 'Industrijalizacija', req: ['steam', 'economics'] },
+  sanitation:  { name: 'Higijena',           req: ['engineering', 'industrialization'] },
+  electricity: { name: 'Struja',             req: ['metallurgy', 'industrialization'] },
+  machinetools:{ name: 'Alatni strojevi',    req: ['industrialization', 'conscription'] },
+  combustion:  { name: 'Motor',              req: ['electricity', 'steam'] },
+  automobile:  { name: 'Automobil',          req: ['combustion', 'machinetools'] },
+  computers:   { name: 'Računala',           req: ['electricity', 'sanitation'] },
+  rocketry:    { name: 'Raketna tehnika',    req: ['automobile', 'computers'] },
+  spaceflight: { name: 'Let u svemir',       req: ['rocketry'] },
 };
 
 // Tropico-style factions and edicts. fx = approval change while the edict is active.
 var FACTIONS = {
-  military:  { name: 'Military',  icon: '⚔️' },
-  clergy:    { name: 'Clergy',    icon: '⛪' },
-  merchants: { name: 'Merchants', icon: '💰' },
-  peasants:  { name: 'Peasants',  icon: '🌾' },
+  military:  { name: 'Vojska',     icon: '⚔️' },
+  clergy:    { name: 'Svećenstvo', icon: '⛪' },
+  merchants: { name: 'Trgovci',    icon: '💰' },
+  peasants:  { name: 'Seljaci',    icon: '🌾' },
 };
 
 var TAX_RATES = {
-  low:    { name: 'Low',    gold: 0.3, fx: { merchants: 6, peasants: 10 } },
-  normal: { name: 'Normal', gold: 0.5, fx: {} },
-  high:   { name: 'High',   gold: 0.7, fx: { merchants: -8, peasants: -15 } },
+  low:    { name: 'Niski',    gold: 0.3, fx: { merchants: 6, peasants: 10 } },
+  normal: { name: 'Umjereni', gold: 0.5, fx: {} },
+  high:   { name: 'Visoki',   gold: 0.7, fx: { merchants: -8, peasants: -15 } },
 };
 
 var EDICTS = {
-  martial:       { name: 'Martial Law',       tech: null,         cost: 0, fx: { military: 12, peasants: -10 }, desc: '+1 happy per garrisoned unit (max 3) in each city.' },
-  festivals:     { name: 'Festivals',         tech: null,         costPerCity: 1, fx: { peasants: 12, clergy: -6 }, desc: '+1 happy in every city. Costs 1 gold per city.' },
-  workethic:     { name: 'Work Ethic',        tech: null,         cost: 0, fx: { merchants: 8, peasants: -12 }, desc: '+15% production, -1 happy in every city.' },
-  agrarian:      { name: 'Agrarian Reform',   tech: 'pottery',    cost: 2, fx: { peasants: 12, merchants: -8 }, desc: '+1 food in every city. Costs 2 gold.' },
-  statereligion: { name: 'State Religion',    tech: 'ceremonial', cost: 0, fx: { clergy: 15, merchants: -6 }, desc: '+1 happy in cities with a Temple.' },
-  conscription:  { name: 'Conscription',      tech: 'bronze',     cost: 0, fx: { military: 10, peasants: -12 }, desc: 'Military units cost 25% less production.' },
-  freemarket:    { name: 'Free Market',       tech: 'currency',   cost: 0, fx: { merchants: 15, peasants: -6, clergy: -4 }, desc: '+20% gold.' },
-  literacy:      { name: 'Literacy Campaign', tech: 'writing',    cost: 3, fx: { clergy: -8, peasants: 5 }, desc: '+20% science. Costs 3 gold.' },
-  propaganda:    { name: 'Propaganda',        tech: 'monarchy',   cost: 4, fx: { military: 5, clergy: 5, merchants: 5, peasants: 5 }, desc: 'All factions +5. Costs 4 gold.' },
+  martial:       { name: 'Izvanredno stanje', tech: null,         cost: 0, fx: { military: 12, peasants: -10 }, desc: '+1 sreće za svaku jedinicu u mjestu (najviše 3).' },
+  festivals:     { name: 'Proštenja',         tech: null,         costPerCity: 1, fx: { peasants: 12, clergy: -6 }, desc: '+1 sreće u svakom mjestu. Stoji 1 zlata po mjestu.' },
+  workethic:     { name: 'Radna subota',      tech: null,         cost: 0, fx: { merchants: 8, peasants: -12 }, desc: '+15% proizvodnje, -1 sreće u svakom mjestu.' },
+  agrarian:      { name: 'Agrarna reforma',   tech: 'pottery',    cost: 2, fx: { peasants: 12, merchants: -8 }, desc: '+1 hrane u svakom mjestu. Stoji 2 zlata.' },
+  statereligion: { name: 'Državna vjera',     tech: 'ceremonial', cost: 0, fx: { clergy: 15, merchants: -6 }, desc: '+1 sreće u mjestima s Kapelicom.' },
+  conscription:  { name: 'Vojna obveza',      tech: 'bronze',     cost: 0, fx: { military: 10, peasants: -12 }, desc: 'Vojne jedinice traže 25% manje proizvodnje.' },
+  freemarket:    { name: 'Slobodno tržište',  tech: 'currency',   cost: 0, fx: { merchants: 15, peasants: -6, clergy: -4 }, desc: '+20% zlata.' },
+  literacy:      { name: 'Opismenjavanje',    tech: 'writing',    cost: 3, fx: { clergy: -8, peasants: 5 }, desc: '+20% znanosti. Stoji 3 zlata.' },
+  propaganda:    { name: 'Promidžba',         tech: 'monarchy',   cost: 4, fx: { military: 5, clergy: 5, merchants: 5, peasants: 5 }, desc: 'Svi staleži +5. Stoji 4 zlata.' },
 };
 
+// The peoples: ten villages of Podravina, each with the cast of its own game elsewhere on the site.
+// gen and acc are the genitive and the accusative (the dative is the name with -ma), for use in sentences.
+// A save keeps only the number of its people, so new ones go at the end.
 var CIVS = [
-  { name: 'Croats',      adj: 'Croatian',   leader: 'King Tomislav',  color: 0xf4f4f4, cities: ['Biograd', 'Split', 'Zagreb', 'Zadar', 'Osijek', 'Rijeka', 'Dubrovnik', 'Pula', 'Šibenik', 'Varaždin', 'Koprivnica', 'Karlovac', 'Sisak', 'Knin', 'Nin', 'Trogir', 'Đurđevac', 'Vukovar', 'Makarska', 'Senj', 'Bjelovar', 'Čakovec', 'Požega', 'Gospić'] },
-  { name: 'Romans',      adj: 'Roman',      leader: 'Julius Caesar',  color: 0xd83a34, cities: ['Roma', 'Antium', 'Cumae', 'Neapolis', 'Ravenna', 'Arretium', 'Mediolanum', 'Arpinum', 'Circei', 'Setia', 'Satricum', 'Ostia', 'Velitrae', 'Tarentum', 'Brundisium', 'Florentia', 'Capua', 'Verona', 'Aquileia', 'Pisae'] },
-  { name: 'Greeks',      adj: 'Greek',      leader: 'Pericles',       color: 0x3a74e0, cities: ['Athens', 'Sparta', 'Corinth', 'Argos', 'Knossos', 'Mycenae', 'Pharsalos', 'Ephesus', 'Halicarnassus', 'Rhodes', 'Eretria', 'Pergamon', 'Miletos', 'Megara', 'Delphi', 'Thebes', 'Olympia', 'Larissa'] },
-  { name: 'Egyptians',   adj: 'Egyptian',   leader: 'Cleopatra',      color: 0xf0c828, cities: ['Thebes', 'Memphis', 'Heliopolis', 'Elephantine', 'Alexandria', 'Pi-Ramesses', 'Giza', 'Byblos', 'Akhetaten', 'Hieraconpolis', 'Abydos', 'Asyut', 'Avaris', 'Lisht', 'Buto', 'Edfu', 'Pithom', 'Busiris'] },
-  { name: 'Babylonians', adj: 'Babylonian', leader: 'Hammurabi',      color: 0x2cc0c0, cities: ['Babylon', 'Ur', 'Uruk', 'Nineveh', 'Assur', 'Lagash', 'Nippur', 'Kish', 'Eridu', 'Akkad', 'Larsa', 'Isin', 'Sippar', 'Mari', 'Ebla', 'Umma', 'Shuruppak'] },
-  { name: 'Chinese',     adj: 'Chinese',    leader: 'Qin Shi Huang',  color: 0xf07a20, cities: ['Beijing', 'Shanghai', 'Guangzhou', 'Nanjing', 'Xian', 'Chengdu', 'Hangzhou', 'Wuhan', 'Kaifeng', 'Luoyang', 'Suzhou', 'Changsha', 'Tianjin', 'Harbin', 'Kunming', 'Jinan', 'Qingdao', 'Fuzhou'] },
-  { name: 'Aztecs',      adj: 'Aztec',      leader: 'Montezuma',      color: 0xd040c0, cities: ['Tenochtitlan', 'Texcoco', 'Tlatelolco', 'Teotihuacan', 'Tlaxcala', 'Xochimilco', 'Malinalco', 'Tula', 'Cholula', 'Coyoacan', 'Azcapotzalco', 'Tlacopan', 'Chalco', 'Culhuacan', 'Iztapalapa', 'Tamuin'] },
-  { name: 'Vikings',     adj: 'Viking',     leader: 'Harald Hardrada', color: 0x8a5ae8, cities: ['Trondheim', 'Kaupang', 'Hedeby', 'Birka', 'Uppsala', 'Roskilde', 'Ribe', 'Bergen', 'Nidaros', 'Jorvik', 'Dublin', 'Kiev', 'Novgorod', 'Hamar', 'Tunsberg', 'Sigtuna', 'Lund'] },
-  { name: 'Mongols',     adj: 'Mongol',     leader: 'Genghis Khan',   color: 0x9a5a2a, cities: ['Karakorum', 'Beshbalik', 'Turfan', 'Hami', 'Almaliq', 'Kashgar', 'Khotan', 'Sarai', 'Otrar', 'Bukhara', 'Samarkand', 'Urgench', 'Merv', 'Tabriz', 'Khanbaliq', 'Shangdu'] },
-  { name: 'Zulus',       adj: 'Zulu',       leader: 'Shaka',          color: 0xff7aa8, cities: ['Ulundi', 'Umgungundlovu', 'Nobamba', 'Bulawayo', 'KwaDukuza', 'Nongoma', 'Isandlwana', 'Ondini', 'Eshowe', 'Mahlabatini', 'Melmoth', 'Babanango', 'Dundee', 'Nkandla', 'Vryheid', 'Paulpietersburg'] },
+  { name: 'Gruntovčani', gen: 'Gruntovčana', acc: 'Gruntovčane', leader: 'Dudek', color: 0xd83a34, cities: ['Gruntovec', 'Novigrad Podravski', 'Javorovac', 'Delovi', 'Vlaislav', 'Srdinac', 'Plavšinac', 'Borovljani', 'Glogovac', 'Komarnica', 'Bakovčica', 'Jagnjedovec', 'Herešin', 'Štaglinec', 'Reka', 'Starigrad'] },
+  { name: 'Hlebinci', gen: 'Hlebinaca', acc: 'Hlebince', leader: 'Jožek Kistić', color: 0x3a74e0, cities: ['Hlebine', 'Gabajeva Greda', 'Sigetec', 'Peteranec', 'Đelekovec', 'Imbriovec', 'Torčec', 'Selnica Podravska', 'Cenkovec', 'Antolovec', 'Kuzminec', 'Rasinja', 'Subotica Podravska', 'Koledinec', 'Lukovec', 'Komatnica'] },
+  { name: 'Legrađani', gen: 'Legrađana', acc: 'Legrađane', leader: 'Bači Ferenc', color: 0xf0c828, cities: ['Legrad', 'Veliki Otok', 'Mali Otok', 'Zablatje', 'Kutnjak', 'Donja Dubrava', 'Kotoriba', 'Donji Vidovec', 'Sveta Marija', 'Goričan', 'Prelog', 'Cirkovljan', 'Draškovec', 'Hemuševec', 'Oporovec', 'Otok Virje'] },
+  { name: 'Đurđevčani', gen: 'Đurđevčana', acc: 'Đurđevčane', leader: 'Štef Picokar', color: 0xf07a20, cities: ['Đurđevac', 'Kalinovac', 'Čepelovac', 'Mičetinac', 'Budrovac', 'Sirova Katalena', 'Suha Katalena', 'Grkine', 'Batinske', 'Severovci', 'Podravske Sesvete', 'Kloštar Podravski', 'Pitomača', 'Otrovanec', 'Kladare', 'Turnašica'] },
+  { name: 'Molvarci', gen: 'Molvaraca', acc: 'Molvarce', leader: 'Đuka Plinar', color: 0x2cc0c0, cities: ['Molve', 'Molve Ledine', 'Molve Grede', 'Čingi-Lingi', 'Novo Virje', 'Medvedička', 'Crnec', 'Drenovica', 'Kingovo', 'Plinarevo', 'Baklja', 'Cjevovac', 'Bušotinci', 'Zlatna Greda', 'Lepi Brod', 'Stara Drava'] },
+  { name: 'Koprivničanci', gen: 'Koprivničanaca', acc: 'Koprivničance', leader: 'Lojz Vegeta', color: 0xd040c0, cities: ['Koprivnica', 'Koprivnički Bregi', 'Koprivnički Ivanec', 'Kunovec', 'Goričko', 'Botinovec', 'Pustakovec', 'Močile', 'Draganovec', 'Glogovec', 'Sokolovac', 'Veliki Poganac', 'Mali Poganac', 'Lepavina', 'Kamenica', 'Rijeka Koprivnička'] },
+  { name: 'Repašani', gen: 'Repašana', acc: 'Repašane', leader: 'Crni Dudek', color: 0x8a5ae8, cities: ['Repaš', 'Crni Jarek', 'Vučja Jama', 'Gavranovo', 'Tamni Lug', 'Mrtva Drava', 'Hrastov Gaj', 'Močvarec', 'Divlji Kraj', 'Vranje Selo', 'Mračna Draga', 'Trnovec', 'Jazbina', 'Sovin Dol', 'Repaški Most', 'Ledine Repaške'] },
+  { name: 'Virovci', gen: 'Virovaca', acc: 'Virovce', leader: 'Mara Guščarica', color: 0x9a5a2a, cities: ['Virje', 'Šemovci', 'Hampovica', 'Miholjanec', 'Donje Zdjelice', 'Rakitnica', 'Stari Gradac', 'Ferdinandovac', 'Brodić', 'Lepa Greda', 'Trepče', 'Kozarevac', 'Prugovac', 'Guščarovo', 'Perjanec', 'Topolovec'] },
+  { name: 'Drnjanci', gen: 'Drnjanaca', acc: 'Drnjance', leader: 'Kata Licitarka', color: 0xff7aa8, cities: ['Drnje', 'Botovo', 'Drnjanski Berek', 'Veliki Grabičani', 'Mali Grabičani', 'Cvetkovec', 'Medenjak', 'Srcovec', 'Ogledalci', 'Licitarsko', 'Vrbik', 'Kolarovec', 'Svilno', 'Mostec', 'Pčelarevo', 'Lipovec'] },
+  { name: 'Goljani', gen: 'Goljana', acc: 'Goljane', leader: 'Dida Skelar', color: 0xf4f4f4, cities: ['Gola', 'Ždala', 'Gotalovo', 'Novačka', 'Otočka', 'Skelarnica', 'Vrbova Ada', 'Pesek', 'Čikovica', 'Rogozec', 'Ribnjak', 'Širine', 'Zakantar', 'Veslovec', 'Kormanovo', 'Prekodravlje'] },
 ];
 
 var BARBARIAN_COLOR = 0x2a2a2a;
+var BANDITS = { name: 'Razbojnici', gen: 'Razbojnika', acc: 'Razbojnike', leader: 'razbojnički harambaša', color: BARBARIAN_COLOR, cities: [] };
 
 var MAP_SIZES = {
-  small:  { name: 'Small',  w: 44,  h: 32, ai: 3 },
-  medium: { name: 'Medium', w: 64,  h: 44, ai: 4 },
-  large:  { name: 'Large',  w: 84,  h: 56, ai: 6 },
-  huge:   { name: 'Huge',   w: 104, h: 68, ai: 8 },
+  small:  { name: 'Mala',    w: 44,  h: 32, ai: 3 },
+  medium: { name: 'Srednja', w: 64,  h: 44, ai: 4 },
+  large:  { name: 'Velika',  w: 84,  h: 56, ai: 6 },
+  huge:   { name: 'Golema',  w: 104, h: 68, ai: 8 },
 };
 
 // AI bonuses by difficulty (multipliers on AI yields) and the human's base content citizens.
 var DIFFICULTIES = {
-  easy:     { name: 'Chieftain', ai: 0.75, content: 5, aggression: 0.7 },
-  normal:   { name: 'Prince',    ai: 1.0,  content: 4, aggression: 1.0 },
-  hard:     { name: 'King',      ai: 1.25, content: 4, aggression: 1.2 },
-  deity:    { name: 'Emperor',   ai: 1.5,  content: 3, aggression: 1.4 },
+  easy:     { name: 'Nadničar',   ai: 0.75, content: 5, aggression: 0.7 },
+  normal:   { name: 'Seljak',     ai: 1.0,  content: 4, aggression: 1.0 },
+  hard:     { name: 'Starješina', ai: 1.25, content: 4, aggression: 1.2 },
+  deity:    { name: 'Grof',       ai: 1.5,  content: 3, aggression: 1.4 },
 };
 
 // Precompute tech tiers (1 + deepest prerequisite) and research cost.
@@ -229,9 +234,9 @@ function techUnlocks(techKey) {
   var out = [];
   Object.keys(UNITS).forEach(function (k) { if (UNITS[k].tech === techKey) out.push(UNITS[k].name); });
   Object.keys(BUILDINGS).forEach(function (k) { if (BUILDINGS[k].tech === techKey) out.push(BUILDINGS[k].name); });
-  Object.keys(WONDERS).forEach(function (k) { if (WONDERS[k].tech === techKey) out.push(WONDERS[k].name + ' (wonder)'); });
+  Object.keys(WONDERS).forEach(function (k) { if (WONDERS[k].tech === techKey) out.push(WONDERS[k].name + ' (čudo)'); });
   Object.keys(PROJECTS).forEach(function (k) { if (PROJECTS[k].tech === techKey) out.push(PROJECTS[k].name); });
-  Object.keys(IMPROVEMENTS).forEach(function (k) { if (IMPROVEMENTS[k].tech === techKey) out.push(IMPROVEMENTS[k].name + ' (improvement)'); });
-  Object.keys(EDICTS).forEach(function (k) { if (EDICTS[k].tech === techKey) out.push(EDICTS[k].name + ' (edict)'); });
+  Object.keys(IMPROVEMENTS).forEach(function (k) { if (IMPROVEMENTS[k].tech === techKey) out.push(IMPROVEMENTS[k].name + ' (uređenje zemlje)'); });
+  Object.keys(EDICTS).forEach(function (k) { if (EDICTS[k].tech === techKey) out.push(EDICTS[k].name + ' (ukaz)'); });
   return out;
 }

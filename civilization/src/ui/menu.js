@@ -1,4 +1,4 @@
-// Start screen: choose map size, number of rivals, difficulty and civilization.
+// Start screen: choose map size, number of rivals, difficulty and the village to lead.
 
 var MenuScene = new Phaser.Class({
   Extends: Phaser.Scene,
@@ -6,26 +6,22 @@ var MenuScene = new Phaser.Class({
 
   create: function () {
     var self = this;
+    sharp(this);
     this.opts = { size: 'medium', numAI: MAP_SIZES.medium.ai, difficulty: 'normal', civ: 0 };
     try {
       var saved = JSON.parse(localStorage.getItem('civ_menu') || 'null');
-      if (saved && MAP_SIZES[saved.size]) this.opts = saved;
+      if (saved && MAP_SIZES[saved.size] && DIFFICULTIES[saved.difficulty] && CIVS[saved.civ]) this.opts = saved;
     } catch (e) { /* first visit */ }
     this.drawBackground();
 
-    serif(this, 512, 58, 'CIVILIZATION', 60, '#ffd27a', { stroke: '#3a2a10', strokeThickness: 6 }).setOrigin(0.5);
-    txt(this, 512, 108, 'Rise of Empires  —  settle, build, rule and conquer', 16, '#e8dcc0', { fontStyle: 'italic' }).setOrigin(0.5);
+    board(this, 82, 118, 860, 512);
+    var x0 = 114;
 
-    var g = this.add.graphics();
-    drawPanel(g, 92, 138, 840, 590);
-    var x0 = 124;
-
-    // Map size
-    txt(this, x0, 160, 'Map size', 15, UI.gold, { fontStyle: 'bold' });
+    txt(this, x0, 144, 'Karta', 15, UI.gold, { fontStyle: 'bold' });
     this.sizeBtns = {};
     Object.keys(MAP_SIZES).forEach(function (k, i) {
       var s = MAP_SIZES[k];
-      self.sizeBtns[k] = button(self, x0 + 130 + i * 160, 154, 150, 32, s.name + '  (' + s.w + '×' + s.h + ')', function () {
+      self.sizeBtns[k] = button(self, x0 + 110 + i * 158, 138, 150, 32, s.name + '  (' + s.w + '×' + s.h + ')', function () {
         self.opts.size = k;
         self.opts.numAI = Math.min(self.opts.numAI, self.maxAI());
         if (self.opts.numAI < 1) self.opts.numAI = s.ai;
@@ -33,71 +29,88 @@ var MenuScene = new Phaser.Class({
       });
     });
 
-    // Rivals
-    txt(this, x0, 214, 'Rival civs', 15, UI.gold, { fontStyle: 'bold' });
+    txt(this, x0, 186, 'Suparnici', 15, UI.gold, { fontStyle: 'bold' });
     this.aiBtns = [];
     for (var n = 1; n <= 9; n++) {
       (function (n) {
-        self.aiBtns.push(button(self, x0 + 130 + (n - 1) * 52, 208, 44, 32, String(n), function () { self.opts.numAI = n; self.refresh(); }, { size: 15, bold: true }));
+        self.aiBtns.push(button(self, x0 + 110 + (n - 1) * 50, 180, 42, 32, String(n), function () { self.opts.numAI = n; self.refresh(); }, { size: 15, bold: true }));
       })(n);
     }
-    this.aiHint = txt(this, x0 + 600, 216, '', 12, UI.dim);
+    this.aiHint = txt(this, x0 + 570, 188, '', 12, UI.dim);
 
-    // Difficulty
-    txt(this, x0, 268, 'Difficulty', 15, UI.gold, { fontStyle: 'bold' });
+    txt(this, x0, 228, 'Težina', 15, UI.gold, { fontStyle: 'bold' });
     this.diffBtns = {};
     Object.keys(DIFFICULTIES).forEach(function (k, i) {
-      self.diffBtns[k] = button(self, x0 + 130 + i * 160, 262, 150, 32, DIFFICULTIES[k].name, function () { self.opts.difficulty = k; self.refresh(); });
+      self.diffBtns[k] = button(self, x0 + 110 + i * 158, 222, 150, 32, DIFFICULTIES[k].name, function () { self.opts.difficulty = k; self.refresh(); });
     });
-    this.diffHint = txt(this, x0 + 130, 300, '', 12, UI.dim);
+    this.diffHint = txt(this, x0 + 110, 258, '', 12, UI.dim);
 
-    // Civilization
-    txt(this, x0, 336, 'Your people', 15, UI.gold, { fontStyle: 'bold' });
+    txt(this, x0, 282, 'Tvoje selo', 15, UI.gold, { fontStyle: 'bold' });
     this.civBtns = [];
     CIVS.forEach(function (c, i) {
-      var bx = x0 + 130 + (i % 4) * 160, by = 330 + Math.floor(i / 4) * 54;
-      var b = button(self, bx, by, 150, 48, '', function () { self.opts.civ = i; self.refresh(); });
-      var sw = self.add.graphics();
-      sw.fillStyle(c.color, 1); sw.fillCircle(16, 24, 9); sw.lineStyle(2, 0x000000, 0.7); sw.strokeCircle(16, 24, 9);
-      b.add(sw);
-      b.add(txt(self, 32, 8, c.name, 14, UI.text, { fontStyle: 'bold' }));
-      b.add(txt(self, 32, 27, c.leader, 11, UI.dim));
+      var b = button(self, x0 + (i % 5) * 160, 304 + Math.floor(i / 5) * 92, 154, 84, '', function () { self.opts.civ = i; self.refresh(); }, { fill: 0xfbe8bc });
+      b.add(self.add.image(40, 42, People.portrait(self, i, c.color)).setScale(1.14));
+      var nt = serif(self, 78, 14, c.cities[0], 14, UI.text);
+      b.add(nt.setScale(Math.min(1, 70 / nt.width)));
+      b.add(txt(self, 78, 36, c.leader.replace(' ', '\n'), 12, UI.dim, { lineSpacing: -2 }));
       self.civBtns.push(b);
     });
 
-    // Start
-    this.startBtn = button(this, 312, 512, 190, 46, '⚔  Start New Game', function () { self.start(); }, { size: 17, bold: true, fill: 0x5a4418, hoverFill: 0x7a5c20 });
-    this.contBtn = button(this, 522, 512, 190, 46, '📜  Continue Saved', function () { self.continueGame(); }, { size: 17, bold: true });
+    this.startBtn = button(this, 300, 498, 206, 46, 'Nova igra', function () { self.start(); }, { size: 19, title: true, fill: 0xe2432c, hoverFill: 0xf4603c, color: '#fff6dc' });
+    this.contBtn = button(this, 518, 498, 206, 46, 'Nastavi igru', function () { self.continueGame(); }, { size: 19, title: true, fill: 0x5aa844, hoverFill: 0x74c058, color: '#fff6dc' });
     this.contBtn.setEnabled(hasSave());
 
-    txt(this, x0, 580, [
-      'Goal: be the last civilization standing, launch the Space Colony Ship, or have the highest score after ' + MAX_TURNS + ' turns.',
-      'Mouse: left-click selects / moves, right-click moves, drag pans, wheel zooms.  Arrows pan the map.',
-      'Keys: B found city · F fortify · Space skip · W next unit · G go to · A automate worker · R road · I farm · M mine',
-      '         L lumber camp · Q quarry · P pasture · Del disband · Enter end turn · T tech · E edicts · D diplomacy · C cities · H help',
-      'Cities need food, housing (Aqueduct, Sewer) and happiness. Buildings and units also cost goods: wood, stone, iron, horses.',
-      'Keep your factions (military, clergy, merchants, peasants) content with edicts — or face rebellion.',
-    ].join('\n'), 12, '#d8ccb0', { lineSpacing: 5 });
-
-    this.loading = txt(this, 512, 744, '', 14, UI.gold).setOrigin(0.5);
+    txt(this, 512, 554, [
+      'Pobjeđuje posljednje selo na karti, prvo koje dovrši Svemirski brod ili ono s najviše bodova nakon ' + MAX_TURNS + ' poteza.',
+      'Klikni jedinicu, zatim polje na koje treba otići. Povuci za razgledavanje, kotačićem približi ili udalji, H je za pomoć.',
+    ].join('\n'), 12, UI.text, { lineSpacing: 4, align: 'center' }).setOrigin(0.5, 0);
+    this.loading = serif(this, 512, 604, '', 15).setOrigin(0.5, 0.5);
     this.input.keyboard.on('keydown-ENTER', function () { self.start(); });
     this.refresh();
   },
 
   maxAI: function () { return { small: 4, medium: 6, large: 8, huge: 9 }[this.opts.size]; },
 
+  // A morning in Podravina, with a village and some of the troops below the board.
   drawBackground: function () {
-    var cols = Math.ceil(1024 / TILE) + 1, rows = Math.ceil(768 / TILE) + 1;
-    var n = fractalNoise(cols, rows, 9), m = makeValueNoise(cols, rows, 5);
-    for (var y = 0; y < rows; y++) for (var x = 0; x < cols; x++) {
-      var h = n(x, y), t;
-      if (h < 0.42) t = h < 0.36 ? 'ocean' : 'coast';
-      else if (h > 0.7) t = 'mountains';
-      else if (h > 0.62) t = 'hills';
-      else t = m(x, y) > 0.58 ? 'forest' : m(x, y) > 0.4 ? 'grass' : 'plains';
-      this.add.image(x * TILE + 16, y * TILE + 16, 'ter_' + t + '_' + ((x * 7 + y * 3) % TERRAIN_VARIANTS));
-    }
-    this.add.rectangle(512, 384, 1024, 768, 0x000000, 0.45);
+    var B = Brush, M = Motifs;
+    Brush.sprite(this, 'title', 1024, 768, function (x) {
+      var R = B.rng(11), i;
+      x.fillStyle = B.grad(x, 0, 0, 0, 560, '#4aa4e4', '#8ccaf0', '#fdf0cc'); x.fillRect(0, 0, 1024, 768);
+      for (i = 0; i < 90; i++) { var a = R() * 1024, b = R() * 380; B.curve(x, 'M' + a + ' ' + b + 'q60 ' + (R() * 6 - 3) + ' 130 0', 1.4, 'rgba(255,255,255,0.12)'); }
+      // the sun, asleep like on the other title pages
+      B.glow(x, 930, 72, 130, 'rgba(255,240,160,0.8)', 'rgba(255,240,160,0)');
+      for (i = 0; i < 18; i++) { var t = i / 18 * B.TAU; B.leaf(x, 930 + Math.cos(t) * 38, 72 + Math.sin(t) * 38, i % 2 ? 20 : 28, 7, t, i % 2 ? '#f2882c' : '#fbbc34', 1.4); }
+      B.solid(x, B.ovalPath(930, 72, 40, 40), '#ffd44a', 2.2, 5, 0.2, 0.4); B.curve(x, 'M910 66q7 7 14 0M936 66q7 7 14 0M916 84q14 12 28 0', 2.4, B.INK); [908, 952].forEach(function (q) { B.glow(x, q, 80, 10, 'rgba(236,80,60,0.6)', 'rgba(236,80,60,0)'); });
+      [[96, 58, 1], [250, 24, 0.6], [780, 42, 0.7]].forEach(function (c) { x.save(); x.translate(c[0], c[1]); x.scale(c[2], c[2]); B.solid(x, B.P('M-62 18Q-78 -2 -50 -8Q-44 -30 -18 -22Q0 -42 22 -24Q48 -32 52 -8Q78 -2 60 18Z'), '#fffdf8', 2, 6, 0.14, 0); x.restore(); });
+      // Bilogora parcelled out behind the village
+      B.solid(x, B.P('M-10 560Q160 470 380 520Q640 450 1034 540V780H-10Z'), '#9ab8dc', 1.6, 4);
+      B.solid(x, B.P('M-10 620Q200 560 480 616Q760 548 1034 610V780H-10Z'), '#8cc452', 2, 5);
+      x.save(); x.clip(B.P('M-10 620Q200 560 480 616Q760 548 1034 610V780H-10Z'));
+      for (i = 0; i < 26; i++) { var u = i * 42 - 20, col = ['#d8c860', '#6fae48', '#b8d868', '#e0b050', '#7cbc50'][i % 5]; B.paint(x, B.P('M' + (u * 0.86 + 70) + ' 540L' + (u - 30) + ' 700H' + (u + 12) + 'L' + (u * 0.86 + 106) + ' 540Z'), col, 1, 'rgba(50,60,20,0.5)'); }
+      x.restore();
+      B.solid(x, B.P('M-10 664Q260 636 512 660Q780 636 1034 662V780H-10Z'), '#74b848', 2.2, 5);
+      for (i = 0; i < 900; i++) { var ga = R() * 1024, gb = 668 + R() * 100; B.curve(x, 'M' + ga + ' ' + gb + 'q1 -4 ' + (R() * 6 - 3) + ' -8', 1.1, i % 3 ? 'rgba(40,110,40,0.5)' : 'rgba(210,240,120,0.7)'); }
+      M.church(x, 14, 690, 0.52, R); M.house(x, 150, 694, 0.5, R, { stork: true }); M.house(x, 770, 694, 0.52, R, { wall: '#fbe4b8', plinth: '#c8604a' }); M.haystack(x, 930, 700, 0.52); M.fruitTree(x, 990, 712, 60, R); M.fruitTree(x, 296, 700, 44, R);
+      x.save(); x.translate(610, 664); x.scale(0.8, 0.8); M.wattle(x, 180); x.restore();
+      [[650, 706, 58], [676, 710, 70], [702, 706, 54]].forEach(function (s) { x.save(); x.translate(s[0], s[1]); M.sunflower(x, s[2]); x.restore(); });
+      for (i = 0; i < 130; i++) B.flower(x, R() * 1024, 706 + R() * 58, 3 + R() * 2.4, B.pick(R, ['#fffaf0', '#e8412e', '#f6d23c', '#5a8ae0', '#f2a0c0']));
+      // some of those who will march
+      [['settler', 0], ['scout', 2], ['knight', 3], ['musketman', 1], ['tank', 6], ['pikeman', 4]].forEach(function (q, n) { x.save(); x.translate(376 + n * 84 - (n > 3 ? -90 : 0), 752); x.scale(1.5, 1.5); B.oval(x, 1, 0, 17, 4, 'rgba(30,50,30,0.35)', 0); People.unit(x, q[0], People.css(CIVS[q[1]].color), People.POSES.idle); x.restore(); });
+      // the name of the game on a ribbon, every letter with its flowers
+      x.font = '400 78px "Titan One"'; x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+      var name = 'CIVILIZACIJA', cols = ['#e8362a', '#f2a824', '#3aa04a', '#3468cc'], w = x.measureText(name).width + 12 * 3, px = 512 - w / 2;
+      for (i = 0; i < name.length; i++) {
+        var lw = x.measureText(name[i]).width; x.save(); x.translate(px + lw / 2, 76 + (i % 2 ? 4 : -2)); x.rotate((i % 2 ? 1 : -1) * 0.035);
+        x.lineJoin = 'round'; for (var d = 7; d > 0; d--) { x.lineWidth = 9; x.strokeStyle = B.INK; x.strokeText(name[i], -lw / 2, d); }
+        x.lineWidth = 9; x.strokeText(name[i], -lw / 2, 0); x.lineWidth = 4; x.strokeStyle = '#fff2cc'; x.strokeText(name[i], -lw / 2, 0);
+        x.fillStyle = B.grad(x, 0, -56, 0, 4, B.shade(cols[i % 4], 1.35), cols[i % 4], B.shade(cols[i % 4], 0.8)); x.fillText(name[i], -lw / 2, 0);
+        if (name[i] !== 'I') B.flower(x, name[i] === 'L' ? 6 : -lw * 0.24, name[i] === 'L' ? -8 : -10, 6, '#fffaf0'); else B.flower(x, 0, -28, 6, '#fffaf0');
+        x.restore(); px += lw + 3;
+      }
+    });
+    this.add.image(0, 0, 'title').setOrigin(0);
+    serif(this, 512, 104, 'Uspon Podravine', 21, '#fff6dc', { stroke: '#2a1a14', strokeThickness: 5 }).setOrigin(0.5);
   },
 
   refresh: function () {
@@ -105,17 +118,17 @@ var MenuScene = new Phaser.Class({
     Object.keys(this.sizeBtns).forEach(function (k) { self.sizeBtns[k].setActive(o.size === k); });
     var max = this.maxAI();
     this.aiBtns.forEach(function (b, i) { b.setEnabled(i + 1 <= max); b.setActive(o.numAI === i + 1); });
-    this.aiHint.setText('Up to ' + max + ' on this map');
+    this.aiHint.setText('Najviše ' + max + ' na ovoj karti');
     Object.keys(this.diffBtns).forEach(function (k) { self.diffBtns[k].setActive(o.difficulty === k); });
     var d = DIFFICULTIES[o.difficulty];
-    this.diffHint.setText('AI output ×' + d.ai + ', your cities have ' + d.content + ' content citizens, AI aggression ×' + d.aggression);
+    this.diffHint.setText(('Suparnici proizvode ×' + d.ai + ' i ratoborni su ×' + d.aggression).replace(/\./g, ',') + '. Mirnih stanovnika u svakom tvom mjestu: ' + d.content + '.');
     this.civBtns.forEach(function (b, i) { b.setActive(o.civ === i); });
     try { localStorage.setItem('civ_menu', JSON.stringify(o)); } catch (e) { /* private mode */ }
   },
 
   start: function () {
     var self = this;
-    this.loading.setText('Shaping the world...');
+    this.loading.setText('Slikam Podravinu...');
     this.time.delayedCall(30, function () {
       newGame({ size: self.opts.size, numAI: self.opts.numAI, difficulty: self.opts.difficulty, civ: self.opts.civ });
       self.scene.start('Map');
@@ -124,6 +137,6 @@ var MenuScene = new Phaser.Class({
 
   continueGame: function () {
     if (loadGame()) this.scene.start('Map');
-    else this.loading.setText('The saved game could not be loaded.');
+    else this.loading.setText('Spremljena igra ne može se učitati.');
   },
 });

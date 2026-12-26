@@ -1,6 +1,8 @@
-// The world map: terrain, improvements, borders, cities, units, fog of war, and mouse/keyboard control.
+// The world map: the painted land, borders, villages, units, fog, and mouse/keyboard control.
 
 var VIEW_TOP = 28, VIEW_H = 612;
+var ZOOM_MIN = 0.5, ZOOM_MAX = 2.6, ZOOM_START = 1.5;
+var PART = 8; // the land is painted in squares of this many tiles
 
 var MapScene = new Phaser.Class({
   Extends: Phaser.Scene,
@@ -14,34 +16,31 @@ var MapScene = new Phaser.Class({
     this.hoverKey = -1;
     this.drag = null;
     this.cycle = { key: -1, i: 0 };
+    this.parts = {};       // painted squares of land by their number
+    this.tokens = {};      // units on show by id
+    this.towns = {};       // villages on show by id
+    this.last = {};        // where every unit stood when the map was last drawn
 
-    var cam = this.cameras.main;
-    cam.setViewport(0, VIEW_TOP, 1024, VIEW_H);
+    var cam = this.cameras.main, K = Brush.K;
+    cam.setViewport(0, VIEW_TOP * K, 1024 * K, VIEW_H * K);
     cam.setBounds(-TILE * 6, -TILE * 6, G.w * TILE + TILE * 12, G.h * TILE + TILE * 12);
-    cam.setBackgroundColor('#05070a');
+    cam.setBackgroundColor('#e8d7ae');
+    cam.setZoom(ZOOM_START * K);
 
-    for (var y = 0; y < G.h; y++) for (var x = 0; x < G.w; x++) {
-      var t = G.tiles[y * G.w + x];
-      var v = (x * 7 + y * 13 + ((x * y) % 5)) % TERRAIN_VARIANTS;
-      this.add.image(x * TILE + 16, y * TILE + 16, 'ter_' + t.t + '_' + v).setDepth(0);
-      if (t.res) this.add.image(x * TILE + 10, y * TILE + 10, 'res_' + t.res).setScale(0.42).setDepth(2);
-    }
-    this.drawShores();
-    this.impG = this.add.graphics().setDepth(1);
-    this.borderG = this.add.graphics().setDepth(3);
-    this.cityLayer = this.add.container(0, 0).setDepth(4);
-    this.unitLayer = this.add.container(0, 0).setDepth(5);
-    this.fogG = this.add.graphics().setDepth(6);
-    this.selG = this.add.graphics().setDepth(7);
-    this.pathG = this.add.graphics().setDepth(8);
-    this.pathText = txt(this, 0, 0, '', 12, '#ffffff', { stroke: '#000000', strokeThickness: 3, fontStyle: 'bold' }).setDepth(9).setOrigin(0.5);
+    this.selG = this.add.graphics().setDepth(4.5);
+    // Shadows of clouds drift over the land.
+    this.shades = [0, 1, 2, 3].map(function (i) { return self.add.image(Land.hash(i, 1) * G.w * TILE, Land.hash(i, 2) * G.h * TILE, 'cloudshade').setDepth(6000).setAlpha(0.5).setScale(1.3 + i * 0.2); });
+    this.storks = [0, 1, 2].map(function (i) { return self.add.image(0, -999, 'stork').setDepth(6001).setScale(0.8 - i * 0.1); });
+    this.makeFog();
+    this.pathG = this.add.graphics().setDepth(8001);
+    this.pathText = txt(this, 0, 0, '', 12, '#ffffff', { stroke: '#2a1a14', strokeThickness: 4, fontStyle: 'bold' }).setDepth(9000).setOrigin(0.5);
 
     Hooks.changed = function () { self.dirty = true; };
     Hooks.message = function (m) { if (self.hud && self.hud.ready) self.hud.addMessage(m); };
     Hooks.event = function () { };
     Hooks.techLearned = function (p, k) { self.pendingTech = k; };
     Hooks.gameOver = function () { self.dirty = true; };
-    Hooks.combat = function (c) { self.flash(c.x, c.y); };
+    Hooks.combat = function (c) { self.clash(c); };
 
     this.input.mouse.disableContextMenu();
     this.input.on('pointerdown', this.onDown, this);
@@ -50,6 +49,7 @@ var MapScene = new Phaser.Class({
     this.input.on('wheel', this.onWheel, this);
     this.input.keyboard.on('keydown', this.onKey, this);
     this.cursors = this.input.keyboard.createCursorKeys();
+    this.events.once('shutdown', this.clearLand, this);
 
     this.scene.launch('Hud');
     this.hud = this.scene.get('Hud');
@@ -61,13 +61,15 @@ var MapScene = new Phaser.Class({
     var hp = humanPlayer();
     var first = playerUnits(hp.id)[0] || playerCities(hp.id)[0];
     if (first) this.centerOn(first.x, first.y, true);
+    this.cameras.main.preRender();
+    this.paintLand(1e9);
     this.selectNext();
     if (G.over) this.hud.showGameOver();
     else this.hud.processQueue();
   },
 
-  update: function (time) {
-    var cam = this.cameras.main, sp = 9 / cam.zoom;
+  update: function (time, delta) {
+    var cam = this.cameras.main, sp = 9 * Brush.K / cam.zoom;
     var modal = this.hud && this.hud.modal;
     if (!modal) {
       if (this.cursors.left.isDown) cam.scrollX -= sp;
@@ -80,13 +82,15 @@ var MapScene = new Phaser.Class({
       this.redraw();
       if (this.hud && this.hud.ready) this.hud.refresh();
     }
+    this.paintLand(7);
     var u = this.selUnit();
     this.selG.clear();
     if (u) {
-      var a = 0.55 + Math.sin(time / 180) * 0.4;
-      this.selG.lineStyle(3, 0xffffff, a);
-      this.selG.strokeCircle(u.x * TILE + 16, u.y * TILE + 16, 15);
+      var tk = this.tokens[u.id], sx = tk ? tk.box.x : u.x * TILE + 16, sy = tk ? tk.box.y : u.y * TILE + 26, a = Math.sin(time / 180);
+      this.selG.lineStyle(4.4, 0x2a1a14, 0.8).strokeEllipse(sx, sy - 1, 31 + a * 2, 16 + a);
+      this.selG.lineStyle(2.4, 0xfff2a0, 1).strokeEllipse(sx, sy - 1, 31 + a * 2, 16 + a);
     }
+    this.live(time, delta);
     if (this.hud && this.hud.ready) this.hud.updateMinimapView();
   },
 
@@ -96,196 +100,241 @@ var MapScene = new Phaser.Class({
     return u;
   },
 
+  // ------------------------------------------------------------ the land
+
+  // Paints the squares of land in view, and those round them, for at most `ms` milliseconds.
+  paintLand: function (ms) {
+    var v = this.cameras.main.worldView, s = PART * TILE, t0 = performance.now(), todo = [], self = this;
+    var cw = Math.ceil(G.w / PART), ch = Math.ceil(G.h / PART), cx = v.centerX / s - 0.5, cy = v.centerY / s - 0.5;
+    var x0 = Math.floor(v.x / s), x1 = Math.floor(v.right / s), y0 = Math.floor(v.y / s), y1 = Math.floor(v.bottom / s);
+    for (var y = Math.max(0, y0 - 1); y <= Math.min(ch - 1, y1 + 1); y++) for (var x = Math.max(0, x0 - 1); x <= Math.min(cw - 1, x1 + 1); x++) {
+      var q = this.parts[y * cw + x];
+      if (!q || q.stale) todo.push({ x: x, y: y, d: Math.hypot(x - cx, y - cy), seen: x >= x0 && x <= x1 && y >= y0 && y <= y1 });
+    }
+    if (!todo.length) return;
+    todo.sort(function (a, b) { return (b.seen - a.seen) || a.d - b.d; });
+    for (var i = 0; i < todo.length; i++) {
+      if (performance.now() - t0 > ms || (ms > 1000 && !todo[i].seen)) break;
+      this.paintPart(todo[i].x, todo[i].y, cw);
+    }
+    var keys = Object.keys(this.parts);
+    if (keys.length > 100) {
+      keys.sort(function (a, b) { var A = self.parts[a], B = self.parts[b]; return Math.hypot(B.x - cx, B.y - cy) - Math.hypot(A.x - cx, A.y - cy); });
+      keys.slice(0, keys.length - 90).forEach(function (k) { self.dropPart(k); });
+    }
+  },
+
+  paintPart: function (x, y, cw) {
+    var k = y * cw + x, w = Math.min(PART, G.w - x * PART), h = Math.min(PART, G.h - y * PART), made = Land.made(x * PART, y * PART, w, h), old = this.parts[k];
+    if (old && old.made === made) { old.stale = false; return; }
+    if (old) this.dropPart(k);
+    // one unit more than its size, so that no gap shows between two squares
+    var key = 'land_' + k, px = Math.min(2.6, Math.max(1.6, Brush.K * 1.5));
+    Brush.sprite(this, key, w * TILE + 1, h * TILE + 1, function (c) { Land.part(c, x * PART, y * PART, w, h); Land.borders(c, x * PART, y * PART, w, h); }, px);
+    this.parts[k] = { x: x, y: y, w: w, h: h, made: made, stale: false, image: this.add.image(x * PART * TILE, y * PART * TILE, key).setOrigin(0).setDepth(0) };
+  },
+
+  dropPart: function (k) { this.parts[k].image.destroy(); this.textures.remove('land_' + k); delete this.parts[k]; },
+  clearLand: function () { Object.keys(this.parts).forEach(this.dropPart, this); },
+
   // ------------------------------------------------------------ drawing
 
   redraw: function () {
-    this.drawImprovements();
-    this.drawBorders();
+    // fields, mines, roads and borders are painted into the land; see which squares have changed
+    for (var k in this.parts) { var q = this.parts[k]; q.stale = Land.made(q.x * PART, q.y * PART, q.w, q.h) !== q.made; }
     this.drawCities();
     this.drawUnits();
     this.drawFog();
     this.updatePath();
   },
 
-  drawShores: function () {
-    var g = this.add.graphics().setDepth(1);
-    g.lineStyle(2, 0xe8d8a0, 0.55);
-    for (var y = 0; y < G.h; y++) for (var x = 0; x < G.w; x++) {
-      var t = G.tiles[y * G.w + x];
-      if (isWater(t)) continue;
-      var px = x * TILE, py = y * TILE;
-      var n = tileAt(x, y - 1), s = tileAt(x, y + 1), w = tileAt(x - 1, y), e = tileAt(x + 1, y);
-      if (n && isWater(n)) g.lineBetween(px, py + 1, px + TILE, py + 1);
-      if (s && isWater(s)) g.lineBetween(px, py + TILE - 1, px + TILE, py + TILE - 1);
-      if (w && isWater(w)) g.lineBetween(px + 1, py, px + 1, py + TILE);
-      if (e && isWater(e)) g.lineBetween(px + TILE - 1, py, px + TILE - 1, py + TILE);
-    }
-  },
-
-  drawImprovements: function () {
-    var g = this.impG;
-    g.clear();
-    for (var y = 0; y < G.h; y++) for (var x = 0; x < G.w; x++) {
-      var t = G.tiles[y * G.w + x];
-      if (!t.explored) continue;
-      var px = x * TILE, py = y * TILE, cx = px + 16, cy = py + 16;
-      if (t.road || cityAt(x, y)) {
-        g.lineStyle(3, 0x7a5a32, 0.9);
-        var any = false;
-        for (var d = 0; d < 8; d++) {
-          var nx = x + DIRS8[d][0], ny = y + DIRS8[d][1], nt = tileAt(nx, ny);
-          if (nt && (nt.road || cityAt(nx, ny)) && nt.explored) { g.lineBetween(cx, cy, cx + DIRS8[d][0] * 16, cy + DIRS8[d][1] * 16); any = true; }
-        }
-        if (!any && t.road) { g.fillStyle(0x7a5a32, 0.9); g.fillCircle(cx, cy, 3); }
-      }
-      switch (t.imp) {
-        case 'farm':
-          g.lineStyle(1, 0xe8d860, 0.85);
-          for (var i = 0; i < 4; i++) g.lineBetween(px + 4, py + 18 + i * 3, px + 28, py + 18 + i * 3);
-          break;
-        case 'mine':
-          g.fillStyle(0x2a2018, 1); g.fillTriangle(px + 20, py + 28, px + 25, py + 19, px + 30, py + 28);
-          g.lineStyle(1, 0xd0c090, 1); g.strokeTriangle(px + 20, py + 28, px + 25, py + 19, px + 30, py + 28);
-          break;
-        case 'quarry':
-          g.fillStyle(0xbab4aa, 1); g.fillRect(px + 20, py + 22, 5, 5); g.fillRect(px + 25, py + 24, 5, 4); g.fillRect(px + 22, py + 18, 5, 4);
-          g.lineStyle(1, 0x403a30, 1); g.strokeRect(px + 20, py + 22, 5, 5);
-          break;
-        case 'lumber':
-          g.fillStyle(0x8a5a2a, 1); g.fillRect(px + 19, py + 23, 10, 3); g.fillRect(px + 21, py + 19, 10, 3);
-          break;
-        case 'pasture':
-          g.lineStyle(1, 0xf0e0c0, 0.9);
-          g.lineBetween(px + 3, py + 27, px + 29, py + 27); g.lineBetween(px + 3, py + 23, px + 29, py + 23);
-          for (var k = 0; k < 4; k++) g.lineBetween(px + 4 + k * 8, py + 21, px + 4 + k * 8, py + 29);
-          break;
-      }
-    }
-  },
-
-  drawBorders: function () {
-    var g = this.borderG;
-    g.clear();
-    for (var y = 0; y < G.h; y++) for (var x = 0; x < G.w; x++) {
-      var t = G.tiles[y * G.w + x];
-      if (t.owner < 0 || !t.explored) continue;
-      var col = G.players[t.owner].color, px = x * TILE, py = y * TILE;
-      g.fillStyle(col, 0.1);
-      g.fillRect(px, py, TILE, TILE);
-      g.lineStyle(2, col, 0.85);
-      var n = tileAt(x, y - 1), s = tileAt(x, y + 1), w = tileAt(x - 1, y), e = tileAt(x + 1, y);
-      if (!n || n.owner !== t.owner) g.lineBetween(px, py + 1, px + TILE, py + 1);
-      if (!s || s.owner !== t.owner) g.lineBetween(px, py + TILE - 1, px + TILE, py + TILE - 1);
-      if (!w || w.owner !== t.owner) g.lineBetween(px + 1, py, px + 1, py + TILE);
-      if (!e || e.owner !== t.owner) g.lineBetween(px + TILE - 1, py, px + TILE - 1, py + TILE);
-    }
-  },
-
   drawCities: function () {
-    var self = this;
-    this.cityLayer.removeAll(true);
+    var self = this, keep = {};
     Object.keys(G.cities).forEach(function (id) {
       var c = G.cities[id], t = tileAt(c.x, c.y);
       if (!t.explored) return;
-      var P = G.players[c.owner];
-      var cont = self.add.container(c.x * TILE + 16, c.y * TILE + 16);
-      var g = self.add.graphics();
-      if (c.buildings.walls || hasGlobal(P, 'walls')) {
-        g.lineStyle(3, 0x9a9488, 1);
-        g.strokeRoundedRect(-15, -15, 30, 30, 5);
-      }
-      var houses = c.pop >= 8 ? [[-8, -4], [5, -6], [-2, 5], [8, 6], [-10, 8]] : c.pop >= 4 ? [[-7, -3], [5, -5], [-1, 6], [8, 6]] : [[-6, -2], [5, -3], [0, 7]];
-      houses.forEach(function (h) {
-        g.fillStyle(0xe6d8b8, 1); g.fillRect(h[0] - 4, h[1] - 2, 8, 6);
-        g.fillStyle(P.color, 1); g.fillTriangle(h[0] - 5, h[1] - 2, h[0], h[1] - 7, h[0] + 5, h[1] - 2);
-        g.lineStyle(1, 0x000000, 0.6); g.strokeRect(h[0] - 4, h[1] - 2, 8, 6);
-      });
-      cont.add(g);
-      var label = (c.buildings.palace ? '★ ' : '') + c.pop + ' ' + c.name;
-      var nt = txt(self, 0, 21, label, 11, '#ffffff', { fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }).setOrigin(0.5);
-      var bg = self.add.graphics();
-      var w = nt.width + 8;
-      bg.fillStyle(0x000000, 0.55); bg.fillRoundedRect(-w / 2, 13, w, 16, 4);
-      bg.lineStyle(1.5, P.color, 1); bg.strokeRoundedRect(-w / 2, 13, w, 16, 4);
-      cont.add([bg, nt]);
-      if (c.owner === G.human) {
-        var cost = buildCost(c, c.build), frac = cost ? c.prod / cost : 0;
-        bg.fillStyle(0x222222, 1); bg.fillRect(-w / 2 + 2, 29, w - 4, 3);
-        bg.fillStyle(c.build ? 0xe0a030 : 0xff4040, 1); bg.fillRect(-w / 2 + 2, 29, (w - 4) * (c.build ? clamp(frac, 0, 1) : 1), 3);
-        if (c.yields && c.yields.disorder) cont.add(txt(self, 14, -20, '😠', 12).setOrigin(0.5));
-      }
-      self.cityLayer.add(cont);
+      keep[id] = true;
+      var P = G.players[c.owner], mine = c.owner === G.human, key = Towns.key(self, c);
+      var cost = mine ? buildCost(c, c.build) : 0, frac = !mine ? 0 : !c.build ? 1 : cost ? clamp(c.prod / cost, 0, 1) : 0;
+      var wonders = Object.keys(c.buildings).filter(function (b) { return WONDERS[b] && c.buildings[b]; });
+      var sad = mine && c.yields && c.yields.disorder, look = [key, c.name, c.pop, c.owner, c.buildings.palace ? 1 : 0, mine ? frac.toFixed(2) + !c.build : '', sad ? 1 : 0, wonders.join()].join('|');
+      var T = self.towns[id];
+      if (T && T.look === look) return;
+      if (T) T.box.destroy();
+      var x = c.x * TILE + 16, y = c.y * TILE + 14, box = self.add.container(x, y).setDepth(4), tier = Towns.size(c);
+      // its wonders stand round it
+      wonders.slice(0, 5).forEach(function (w, i) { box.add(sign(self, [-27, 27, -35, 35, 0][i], [-13, -13, 2, 2, -25][i], w, 19)); });
+      box.add(self.add.image(0, 0, key).setOrigin(0.5, Towns.FOOT / Towns.H));
+      var nt = txt(self, 5, 23 + tier, (c.buildings.palace ? '★ ' : '') + c.name, 9.5, '#fff8e4', { fontStyle: 'bold' }).setOrigin(0.5);
+      var w = Math.ceil(nt.width + 25), l = -w / 2, tp = 16.4 + tier, plate = 'plate_' + id;
+      if (self.textures.exists(plate)) self.textures.remove(plate);
+      Brush.sprite(self, plate, w + 4, 19, function (x) {
+        var B = Brush; x.translate(2, 1);
+        B.paint(x, B.boxPath(0, 0, w, 13.4, 5), B.INK, 0);
+        if (mine) { B.paint(x, B.boxPath(9, 11, w - 16, 5.4, 2), B.INK, 0); x.fillStyle = '#e8d4a8'; x.fillRect(10.4, 13, w - 18.8, 2); x.fillStyle = c.build ? '#f0a020' : '#ff4040'; x.fillRect(10.4, 13, (w - 18.8) * frac, 2); }
+        B.paint(x, B.boxPath(1.2, 1.2, w - 2.4, 11, 4), '#4a3024', 0);
+        B.oval(x, 8, 6.7, 8.2, 8.2, B.INK, 0); B.oval(x, 8, 6.7, 7, 7, hex(P.color), 0);
+      }, Brush.K * 2);
+      var g = self.add.image(l - 2, tp - 1, plate).setOrigin(0);
+      var lum = ((P.color >> 16) * 0.3 + ((P.color >> 8) & 255) * 0.59 + (P.color & 255) * 0.11);
+      box.add([g, nt, txt(self, l + 8, tp + 6.6, String(c.pop), 10, lum > 135 ? '#2a1a14' : '#ffffff', { fontStyle: 'bold' }).setOrigin(0.5)]);
+      if (sad) box.add(sign(self, 24, -24, 'angry', 14));
+      var puffs = [0, 1, 2].map(function () { var q = self.add.image(0, 0, 'puff'); box.add(q); return q; });
+      self.towns[id] = { box: box, look: look, puffs: puffs, seed: c.id * 1.7, x: c.x, y: c.y };
     });
+    for (var k in this.towns) if (!keep[k]) { this.towns[k].box.destroy(); delete this.towns[k]; }
   },
 
+  // Shows the best unit of every tile in sight. One that has moved since the last time walks there.
   drawUnits: function () {
-    var self = this;
-    this.unitLayer.removeAll(true);
-    var groups = {};
-    for (var id in G.units) {
-      var u = G.units[id];
-      var t = tileAt(u.x, u.y);
-      if (!t.visible && u.owner !== G.human) continue;
+    var self = this, groups = {}, now = {}, sel = this.selUnit(), id, u;
+    for (id in G.units) {
+      u = G.units[id];
+      if (!tileAt(u.x, u.y).visible && u.owner !== G.human) continue;
+      now[id] = [u.x, u.y];
       var k = tidx(u.x, u.y);
       (groups[k] = groups[k] || []).push(u);
     }
-    var sel = this.selUnit();
+    var shown = {};
     Object.keys(groups).forEach(function (k) {
       var list = groups[k];
       var top = list.indexOf(sel) >= 0 ? sel : bestDefender(list[0].x, list[0].y, null) || list[0];
-      var inCity = !!cityAt(top.x, top.y);
-      var P = G.players[top.owner];
-      var cx = top.x * TILE + 16, cy = top.y * TILE + (inCity ? 9 : 16);
-      var cont = self.add.container(cx, cy);
-      var g = self.add.graphics();
-      g.fillStyle(0x000000, 0.35); g.fillEllipse(1, 11, 22, 7);
-      g.fillStyle(P.color, 1);
-      if (top.fort && isMilitary(top)) {
-        g.fillRect(-11, -11, 22, 22);
-        g.lineStyle(2, 0x000000, 0.8); g.strokeRect(-11, -11, 22, 22);
-      } else {
-        g.fillCircle(0, 0, 11);
-        g.lineStyle(2, 0x000000, 0.8); g.strokeCircle(0, 0, 11);
-      }
-      cont.add(g);
-      cont.add(self.add.image(0, 0, 'unit_' + top.type).setScale(0.48));
-      if (top.hp < 10) {
-        var hb = self.add.graphics();
-        hb.fillStyle(0x000000, 0.8); hb.fillRect(-11, 12, 22, 4);
-        hb.fillStyle(top.hp > 6 ? 0x60e040 : top.hp > 3 ? 0xe0c030 : 0xe04030, 1); hb.fillRect(-10, 13, 20 * top.hp / 10, 2);
-        cont.add(hb);
-      }
-      if (list.length > 1) cont.add(txt(self, 9, -14, String(list.length), 10, '#ffffff', { fontStyle: 'bold', stroke: '#000000', strokeThickness: 3 }));
-      if (top.vet) cont.add(txt(self, -15, -15, '★', 9, '#ffd27a', { stroke: '#000000', strokeThickness: 2 }));
-      if (top.owner === G.human && top.moves <= 0) cont.setAlpha(0.72);
-      if (top.order === 'build') cont.add(txt(self, -15, 4, '⚒', 10, '#ffffff', { stroke: '#000000', strokeThickness: 2 }));
-      self.unitLayer.add(cont);
+      shown[top.id] = true;
+      self.showUnit(top, list.length);
     });
+    for (id in this.tokens) {
+      if (shown[id]) continue;
+      var tk = this.tokens[id];
+      delete this.tokens[id];
+      this.tweens.killTweensOf(tk.box);
+      // the fallen drop where they stood; the others have only stepped behind somebody
+      if (!G.units[id] && tk.fought) this.tweens.add({ targets: tk.box, alpha: 0, angle: tk.pic.flipX ? 80 : -80, delay: 260, duration: 420, onComplete: function (tw, o) { o[0].destroy(); } });
+      else tk.box.destroy();
+    }
+    this.last = now;
+  },
+
+  showUnit: function (u, count) {
+    var self = this, inCity = !!cityAt(u.x, u.y), P = G.players[u.owner], mine = u.owner === G.human;
+    var x = u.x * TILE + (inCity ? 1 : 16), y = u.y * TILE + (inCity ? 25 : 27);
+    var fort = u.fort && isMilitary(u), look = [u.type, u.owner, u.hp, u.vet ? 1 : 0, fort ? 1 : 0, u.order === 'build' ? 1 : 0, count, inCity ? 1 : 0].join('|');
+    var tk = this.tokens[u.id], from = this.last[u.id];
+    if (!tk) {
+      var a = from && dist(from[0], from[1], u.x, u.y) <= 6 ? from : null;
+      tk = this.tokens[u.id] = { box: this.add.container(a ? a[0] * TILE + 16 : x, a ? a[1] * TILE + 27 : y), flip: Land.hash(u.id, 3) < 0.5, seed: u.id * 0.7 };
+    }
+    if (tk.look !== look) {
+      tk.look = look; tk.type = u.type; tk.color = P.color; tk.pose = 'idle';
+      tk.box.removeAll(true);
+      tk.box.add(this.add.image(1, 0, Brush.sprite(this, 'disc_' + P.color, 32, 14, function (x) {
+        var B = Brush; B.oval(x, 17, 7.4, 13.5, 5, 'rgba(30,20,32,0.3)', 0); B.oval(x, 15, 6, 12.5, 5.7, B.INK, 0); B.oval(x, 15, 6, 11.2, 4.6, hex(P.color), 0);
+        x.lineWidth = 0.8; x.strokeStyle = 'rgba(255,255,255,0.75)'; x.stroke(B.ovalPath(15, 6, 9.3, 3.3));
+      }, Brush.K * 2)));
+      tk.pic = this.add.image(0, -1, People.key(this, u.type, P.color)).setOrigin(0.5, (People.H - 6) / People.H).setScale(0.74);
+      tk.box.add(tk.pic);
+      if (fort) { // sandbags in front of the feet
+        var f = this.add.image(0, 1, Brush.sprite(this, 'bags', 32, 14, function (x) {
+          [[-9, 1], [0, 3], [9, 1], [-4.6, -1.4], [4.6, -1.4]].forEach(function (b) { Brush.solid(x, Brush.boxPath(b[0] + 11, b[1] + 3.8, 10, 4.8, 2.3), '#dcc08a', 1, 1); });
+        }, Brush.K * 2));
+        tk.box.add(f);
+      }
+      if (u.hp < 10) {
+        var hb = this.add.graphics();
+        hb.fillStyle(0x2a1a14, 1).fillRect(-11, 4.6, 22, 4.4);
+        hb.fillStyle(u.hp > 6 ? 0x5cc83c : u.hp > 3 ? 0xf0c030 : 0xe8402c, 1).fillRect(-9.8, 5.7, 19.6 * u.hp / 10, 2.2);
+        tk.box.add(hb);
+      }
+      if (count > 1) { var cb = this.add.image(12, -6, Brush.sprite(this, 'badge', 12, 12, function (x) { Brush.oval(x, 6, 6, 5, 5, '#fff4d8', 1.1); }, Brush.K * 2)); tk.box.add([cb, txt(this, 12, -6, String(count), 8, '#2a1a14', { fontStyle: 'bold' }).setOrigin(0.5)]); }
+      if (u.vet) tk.box.add(txt(this, -13, -9, '★', 10, '#ffd83a', { stroke: '#2a1a14', strokeThickness: 3 }).setOrigin(0.5));
+      if (u.order === 'build') tk.box.add(sign(this, -13, 2, 'hammer', 13));
+      tk.box.setScale(inCity ? 0.84 : 1);
+    }
+    tk.box.setAlpha(mine && u.moves <= 0 ? 0.78 : 1);
+    if (tk.to && tk.to[0] === x && tk.to[1] === y) return;
+    var here = tk.to ? [tk.box.x, tk.box.y] : null;
+    tk.to = [x, y];
+    if (!here && !(from && (from[0] !== u.x || from[1] !== u.y))) { tk.box.setPosition(x, y); return; }
+    var dx = x - tk.box.x, dy = y - tk.box.y, d = Math.hypot(dx, dy);
+    this.tweens.killTweensOf(tk.box);
+    if (d > TILE * 9) { tk.box.setPosition(x, y); tk.walking = false; return; }
+    if (Math.abs(dx) > 2) tk.flip = dx < 0;
+    tk.walking = true;
+    this.tweens.add({ targets: tk.box, x: x, y: y, duration: 130 + d * 5, onComplete: function () { tk.walking = false; } });
+  },
+
+  // What moves on its own: people breathing and walking, smoke, clouds and storks.
+  live: function (time, delta) {
+    var id, v = this.cameras.main.worldView, K = Brush.K;
+    for (id in this.tokens) {
+      var tk = this.tokens[id], q = tk.box;
+      if (tk.y !== q.y) { tk.y = q.y; q.setDepth(5 + q.y / 10000); } // setting it sorts the whole map again
+      if (q.x < v.x - 40 || q.x > v.right + 40 || q.y < v.y - 40 || q.y > v.bottom + 60) continue;
+      var pose = tk.strike > time ? 'hit' : tk.walking ? 'walk' + Math.floor(time / 85) % 4 : 'idle';
+      if (pose !== tk.pose) { tk.pose = pose; tk.pic.setTexture(People.key(this, tk.type, tk.color, pose)); }
+      tk.pic.setFlipX(tk.flip);
+      var reach = tk.strike > time ? Math.sin((tk.strike - time) / 380 * Math.PI) * 11 : 0;
+      tk.pic.setPosition(reach * (tk.dx || 0), -1 + reach * (tk.dy || 0)).setScale(0.74, 0.74 * (pose === 'idle' ? 1 + Math.sin(time / 420 + tk.seed) * 0.014 : 1));
+    }
+    for (id in this.towns) {
+      var T = this.towns[id], seen = tileAt(T.x, T.y).visible;
+      T.puffs.forEach(function (p, i) { var f = (time / 4200 + T.seed + i / 3) % 1; p.setVisible(seen).setPosition(9 + f * 13 + Math.sin(f * 7 + i) * 1.6, -13 - f * 19).setScale(0.12 + f * 0.3).setAlpha((1 - f) * Math.min(1, f * 6) * 0.8); });
+    }
+    this.shades.forEach(function (s, i) { s.x += delta * (0.004 + i * 0.0012); if (s.x > G.w * TILE + 300) { s.x = -300; s.y = Land.hash(i, Math.floor(time)) * G.h * TILE; } });
+    // now and then a few storks cross the view
+    var trip = time % 38000 / 11000, n = Math.floor(time / 38000);
+    this.storks.forEach(function (s, i) { s.setVisible(trip < 1).setPosition(v.x - 40 + trip * (v.width + 120) - i * 26, v.y + v.height * (0.2 + 0.5 * Land.hash(n, 5)) - trip * 60 + i * 15 + Math.sin(time / 300 + i) * 3).setScale((0.8 - i * 0.1) * 1.5 * K / this.cameras.main.zoom, (0.8 - i * 0.1) * 1.5 * K / this.cameras.main.zoom * (0.86 + 0.14 * Math.sin(time / 130 + i * 2))); }, this);
+  },
+
+  // What has not been seen is bare canvas; what is out of sight lies under a veil.
+  makeFog: function () {
+    var pad = 7;
+    this.fogPad = pad;
+    this.fogC = Brush.canvas(G.w + pad * 2, G.h + pad * 2, 1)[0];
+    if (this.textures.exists('fog')) this.textures.remove('fog');
+    this.fogT = this.textures.createCanvas('fog', (G.w + pad * 2) * 8, (G.h + pad * 2) * 8);
+    this.add.image(-pad * TILE, -pad * TILE, 'fog').setOrigin(0).setScale(TILE / 8).setDepth(8000);
   },
 
   drawFog: function () {
-    var g = this.fogG;
-    g.clear();
-    for (var y = 0; y < G.h; y++) {
-      var runStart = 0, runState = -1;
-      for (var x = 0; x <= G.w; x++) {
-        var st = 0;
-        if (x < G.w) { var t = G.tiles[y * G.w + x]; st = !t.explored ? 2 : !t.visible ? 1 : 0; }
-        else st = -2;
-        if (st !== runState) {
-          if (runState === 2) { g.fillStyle(0x000000, 1); g.fillRect(runStart * TILE, y * TILE, (x - runStart) * TILE, TILE); }
-          else if (runState === 1) { g.fillStyle(0x000000, 0.42); g.fillRect(runStart * TILE, y * TILE, (x - runStart) * TILE, TILE); }
-          runState = st; runStart = x;
-        }
-      }
+    var x = this.fogC.getContext('2d'), w = G.w + this.fogPad * 2, h = G.h + this.fogPad * 2, img = x.createImageData(w, h), d = img.data, pad = this.fogPad;
+    for (var y = 0; y < h; y++) for (var i = 0; i < w; i++) {
+      var t = tileAt(i - pad, y - pad), j = (y * w + i) * 4, blank = !t || !t.explored;
+      d[j] = blank ? 236 : 70; d[j + 1] = blank ? 220 : 66; d[j + 2] = blank ? 180 : 110;
+      d[j + 3] = blank ? 255 : t.visible ? 0 : 92;
     }
+    x.putImageData(img, 0, 0);
+    var c = this.fogT.getContext(), n;
+    c.clearRect(0, 0, w * 8, h * 8);
+    c.imageSmoothingEnabled = true;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(this.fogC, 0, 0, w * 8, h * 8);
+    // the soft edge must not give away what lies on a tile nobody has seen, so the bare canvas goes on thicker
+    for (j = 3; j < d.length; j += 4) if (d[j] < 255) d[j] = 0;
+    x.putImageData(img, 0, 0);
+    for (n = 0; n < 3; n++) c.drawImage(this.fogC, 0, 0, w * 8, h * 8);
+    // threads of the canvas, only where it is bare
+    c.globalCompositeOperation = 'source-atop';
+    c.fillStyle = 'rgba(150,110,50,0.05)';
+    for (y = 0; y < h * 8; y += 4) c.fillRect(0, y, w * 8, 1);
+    for (i = 0; i < w * 8; i += 4) c.fillRect(i, 0, 1, h * 8);
+    c.globalCompositeOperation = 'source-over';
+    this.fogT.refresh();
   },
 
-  flash: function (x, y) {
-    var t = tileAt(x, y);
-    if (!t || !t.visible) return;
-    var img = this.add.image(x * TILE + 16, y * TILE + 16, 'glow').setTint(0xff5020).setDepth(10).setScale(0.3).setBlendMode(Phaser.BlendModes.ADD);
-    this.tweens.add({ targets: img, scale: 1.1, alpha: 0, duration: 450, onComplete: function () { img.destroy(); } });
+  // Called in the middle of a fight, while both sides are still on the map.
+  clash: function (c) {
+    var t = tileAt(c.x, c.y), self = this, d = Math.hypot(c.x - c.fx, c.y - c.fy) || 1;
+    if (!t || (!t.visible && !(tileAt(c.fx, c.fy) || {}).visible)) return;
+    [[c.fx, c.fy, 1], [c.x, c.y, -1]].forEach(function (q) {
+      unitsAt(q[0], q[1]).forEach(function (u) {
+        var tk = self.tokens[u.id];
+        if (!tk) return;
+        tk.fought = true; tk.strike = self.time.now + 380; tk.dx = (c.x - c.fx) / d * q[2]; tk.dy = (c.y - c.fy) / d * q[2];
+        if (Math.abs(tk.dx) > 0.2) tk.flip = tk.dx < 0;
+      });
+    });
+    var img = this.add.image(c.x * TILE + 16, c.y * TILE + 14, 'burst').setDepth(7000).setScale(0.2).setAngle(Land.hash(c.x, c.y, G.turn) * 90);
+    this.tweens.add({ targets: img, scale: 0.85, angle: '+=40', alpha: { from: 1, to: 0 }, ease: 'Cubic.easeOut', delay: 120, duration: 520, onComplete: function () { img.destroy(); } });
   },
 
   // ------------------------------------------------------------ camera
@@ -295,7 +344,7 @@ var MapScene = new Phaser.Class({
     var wx = x * TILE + 16, wy = y * TILE + 16;
     if (instant) { cam.centerOn(wx, wy); return; }
     var v = cam.worldView;
-    var m = 64 / cam.zoom;
+    var m = 64 * Brush.K / cam.zoom;
     if (wx < v.x + m || wx > v.right - m || wy < v.y + m || wy > v.bottom - m) cam.pan(wx, wy, 250, 'Sine.easeInOut');
   },
 
@@ -305,7 +354,7 @@ var MapScene = new Phaser.Class({
     return inb(x, y) ? [x, y] : null;
   },
 
-  inView: function (p) { return p.y >= VIEW_TOP && p.y < VIEW_TOP + VIEW_H; },
+  inView: function (p) { p = pointerAt(p); return p.y >= VIEW_TOP && p.y < VIEW_TOP + VIEW_H; },
 
   // ------------------------------------------------------------ input
 
@@ -324,7 +373,7 @@ var MapScene = new Phaser.Class({
     var cam = this.cameras.main;
     if (this.drag && p.isDown && !this.hud.modal) {
       var dx = p.x - this.drag.x, dy = p.y - this.drag.y;
-      if (this.drag.moved || Math.abs(dx) + Math.abs(dy) > 7) {
+      if (this.drag.moved || Math.abs(dx) + Math.abs(dy) > 7 * Brush.K) {
         this.drag.moved = true;
         cam.scrollX = this.drag.sx - dx / cam.zoom;
         cam.scrollY = this.drag.sy - dy / cam.zoom;
@@ -355,7 +404,8 @@ var MapScene = new Phaser.Class({
     if (!this.hud.ready || this.hud.modal || !this.inView(p)) return;
     var cam = this.cameras.main;
     var before = cam.getWorldPoint(p.x, p.y);
-    cam.setZoom(clamp(cam.zoom * (dy > 0 ? 0.87 : 1.15), 0.45, 2));
+    cam.setZoom(clamp(cam.zoom * (dy > 0 ? 0.87 : 1.15), ZOOM_MIN * Brush.K, ZOOM_MAX * Brush.K));
+    cam.preRender(); // getWorldPoint goes by the last picture drawn
     var after = cam.getWorldPoint(p.x, p.y);
     cam.scrollX += before.x - after.x;
     cam.scrollY += before.y - after.y;
@@ -416,14 +466,14 @@ var MapScene = new Phaser.Class({
   explainBlocked: function (u, x, y) {
     var t = tileAt(x, y);
     if (!t) return;
-    if (isWater(t)) { this.hud.flash('Land units cannot enter water.'); return; }
+    if (isWater(t)) { this.hud.flash('Kopnene jedinice ne mogu u vodu.'); return; }
     var others = unitsAt(x, y).filter(function (o) { return o.owner !== u.owner; });
     var c = cityAt(x, y);
     var owner = others.length ? others[0].owner : c && c.owner !== u.owner ? c.owner : -1;
-    if (owner >= 0 && !atWar(u.owner, owner)) { this.hud.flash('You are at peace with the ' + G.players[owner].name + '. Declare war in Diplomacy (D) first.'); return; }
-    if (owner >= 0 && !isMilitary(u)) { this.hud.flash('Civilian units cannot attack.'); return; }
-    if (c && UNITS[u.type].siege) { this.hud.flash('Siege units can bombard but not capture cities.'); return; }
-    this.hud.flash("Can't move there.");
+    if (owner >= 0 && !atWar(u.owner, owner)) { this.hud.flash('U miru si s ' + G.players[owner].name + 'ma. Najprije im objavi rat (Susjedi, D).'); return; }
+    if (owner >= 0 && !isMilitary(u)) { this.hud.flash('Civili ne mogu napadati.'); return; }
+    if (c && UNITS[u.type].siege) { this.hud.flash('Opsadne jedinice mogu gađati mjesta, ali ne i osvojiti ih.'); return; }
+    this.hud.flash('Onamo se ne može.');
   },
 
   moveSelected: function (x, y) {
@@ -441,7 +491,7 @@ var MapScene = new Phaser.Class({
     var path = findPath(u, x, y, 8000);
     if (!path) {
       if (dist(u.x, u.y, x, y) === 1) this.explainBlocked(u, x, y);
-      else this.hud.flash("Can't find a route there.");
+      else this.hud.flash('Do tamo nema puta.');
       return;
     }
     u.path = path;
@@ -465,17 +515,19 @@ var MapScene = new Phaser.Class({
       if (left <= 0) { turn++; left = mv; }
       left -= moveCost(u, px, py, path[i][0], path[i][1]);
       px = path[i][0]; py = path[i][1];
-      g.fillStyle(turn === 0 ? 0xffffff : 0xffd040, 0.9);
-      g.fillCircle(px * TILE + 16, py * TILE + 16, i === path.length - 1 ? 5 : 3);
+      var r = i === path.length - 1 ? 5 : 3;
+      g.fillStyle(0x2a1a14, 1).fillEllipse(px * TILE + 16, py * TILE + 16, r * 2 + 2.4, r * 2 + 2.4, 16);
+      g.fillStyle(turn === 0 ? 0xffffff : 0xffd040, 1).fillEllipse(px * TILE + 16, py * TILE + 16, r * 2, r * 2, 16);
     }
     var last = path[path.length - 1];
     var kind = stepKind(u, last[0], last[1]);
-    var label = (turn + 1) + (turn ? ' turns' : ' turn');
+    var label = turnsText(turn + 1);
     if (kind === 'attack') {
       var odds = combatOdds(u, last[0], last[1]);
       label = '⚔ ' + Math.round(odds * 100) + '%';
+      g.lineStyle(5, 0x2a1a14, 1).strokeEllipse(last[0] * TILE + 16, last[1] * TILE + 16, 30, 30);
       g.lineStyle(3, 0xff3020, 1);
-      g.strokeCircle(last[0] * TILE + 16, last[1] * TILE + 16, 13);
+      g.strokeEllipse(last[0] * TILE + 16, last[1] * TILE + 16, 30, 30);
     }
     this.pathText.setText(label).setPosition(last[0] * TILE + 16, last[1] * TILE - 4);
   },
@@ -489,7 +541,7 @@ var MapScene = new Phaser.Class({
     if (order === 'found') {
       if (!UNITS[u.type].settler) return;
       var c = foundCity(u);
-      if (!c) { this.hud.flash('Cannot found a city here: too close to another city, or unsuitable terrain.'); return; }
+      if (!c) { this.hud.flash('Ovdje se ne može osnovati mjesto: drugo je preblizu ili zemljište nije prikladno.'); return; }
       this.afterAction(null);
       this.hud.openCity(c);
       return;
@@ -505,7 +557,7 @@ var MapScene = new Phaser.Class({
       return;
     } else if (order === 'goto') {
       this.gotoMode = true;
-      this.hud.flash('Click the destination for the ' + UNITS[u.type].name + '.');
+      this.hud.flash('Klikni kamo ide ' + inText(UNITS[u.type].name) + '.');
       return;
     } else if (order === 'auto') {
       if (!UNITS[u.type].worker) return;
@@ -518,15 +570,15 @@ var MapScene = new Phaser.Class({
       return;
     } else if (order === 'disband') {
       var self = this;
-      this.hud.confirm('Disband this ' + UNITS[u.type].name + '?', function () { killUnit(u); self.afterAction(null); });
+      this.hud.confirm('Raspustiti ' + UNITS[u.type].acc + '?', function () { killUnit(u); self.afterAction(null); });
       return;
     } else if (order.indexOf('build:') === 0) {
       var imp = order.slice(6);
-      if (!startJob(u, imp)) { this.hud.flash('A ' + IMPROVEMENTS[imp].name + ' cannot be built here.'); return; }
+      if (!startJob(u, imp)) { this.hud.flash('Ovdje se to ne može graditi (' + inText(IMPROVEMENTS[imp].name) + ').'); return; }
     } else if (order === 'join') {
       var jc = cityAt(u.x, u.y);
       if (!jc || jc.owner !== G.human || !UNITS[u.type].settler) return;
-      if (jc.pop >= housingCap(jc)) { this.hud.flash(jc.name + ' has no housing for more people.'); return; }
+      if (jc.pop >= housingCap(jc)) { this.hud.flash(jc.name + ': nema kuća za još ljudi.'); return; }
       jc.pop++;
       killUnit(u);
       this.afterAction(null);

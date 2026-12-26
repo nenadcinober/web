@@ -48,7 +48,7 @@ function yearOf(turn) {
     while (t < turn && t < steps[s][0]) { y += steps[s][1]; t++; }
   }
   if (y === 0) y = 1;
-  return y < 0 ? (-y) + ' BC' : y + ' AD';
+  return y < 0 ? (-y) + '. pr. Kr.' : y + '. po. Kr.';
 }
 
 // ---------------------------------------------------------------- messages
@@ -73,10 +73,14 @@ function queueEvent(evt) {
 
 // ---------------------------------------------------------------- setup
 
+// the forms of its name in a sentence, and any other name inside one
+function inText(name) { return name.charAt(0).toLowerCase() + name.slice(1); }
+function folk(p) { return CIVS[p.civ] || BANDITS; }
+
 function makePlayer(id, civIdx, human) {
-  var civ = CIVS[civIdx] || { name: 'Barbarians', adj: 'Barbarian', leader: 'Chieftain', color: BARBARIAN_COLOR, cities: [] };
+  var civ = CIVS[civIdx] || BANDITS;
   return {
-    id: id, civ: civIdx, name: civ.name, adj: civ.adj, leader: civ.leader, color: civ.color,
+    id: id, civ: civIdx, name: civ.name, leader: civ.leader, color: civ.color,
     human: !!human, barbarian: civIdx < 0, alive: true,
     gold: 30, sci: 0, research: null, techs: {}, numTechs: 0,
     goods: { wood: 10, stone: 0, iron: 0, horses: 0 },
@@ -96,7 +100,7 @@ function newGame(opts) {
   var numAI = opts.numAI;
   var map = generateMap(size.w, size.h, numAI + 1);
   G = {
-    version: 1, w: size.w, h: size.h, tiles: map.tiles, players: [], units: {}, cities: {},
+    version: 2, w: size.w, h: size.h, tiles: map.tiles, players: [], units: {}, cities: {},
     nextId: 1, turn: 1, diplo: [], wonders: {}, settings: opts, messages: [], events: [],
     over: null, human: opts.allAI ? -1 : 0, colony: {},
   };
@@ -132,7 +136,7 @@ function newGame(opts) {
     for (var yy = s0.y - 3; yy <= s0.y + 3; yy++) for (var xx = s0.x - 3; xx <= s0.x + 3; xx++) if (inb(xx, yy)) tileAt(xx, yy).explored = true;
   }
   updateVisibility();
-  if (hp) addMsg(hp.id, 'You lead the ' + hp.name + '. Found your capital with the Settler (B).', '#ffd27a', map.starts[0].x, map.starts[0].y);
+  if (hp) addMsg(hp.id, 'Vodiš ' + folk(hp).acc + '. Naseljenikom osnuj glavno mjesto (B).', '#ffd27a', map.starts[0].x, map.starts[0].y);
 }
 
 // ---------------------------------------------------------------- spatial index
@@ -429,8 +433,9 @@ function combatOdds(att, x, y) {
   return winChance(as / (as + ds), att.hp, def.hp);
 }
 
-function unitLabel(u) {
-  return G.players[u.owner].adj + ' ' + UNITS[u.type].name;
+// "Strijelac Hlebinaca", or "strijelca Hlebinaca" as an object
+function unitLabel(u, object) {
+  return (object ? UNITS[u.type].acc : UNITS[u.type].name) + ' ' + folk(G.players[u.owner]).gen;
 }
 
 function attack(att, x, y) {
@@ -463,11 +468,11 @@ function attack(att, x, y) {
   G.players[loser.owner].losses++;
   hook('combat', { x: x, y: y, fx: att.x, fy: att.y, winner: winner.owner });
   if (winner === att) {
-    addMsg(att.owner, 'Your ' + UNITS[att.type].name + ' destroyed ' + unitLabel(def) + '.', '#9fe870', x, y);
-    addMsg(def.owner, 'Your ' + UNITS[def.type].name + ' was destroyed by ' + unitLabel(att) + '.', '#ff8a7a', x, y);
+    addMsg(att.owner, 'Tvoj ' + inText(UNITS[att.type].name) + ' uništio je ' + unitLabel(def, true) + '.', '#9fe870', x, y);
+    addMsg(def.owner, unitLabel(att) + ' uništio je tvoju jedinicu (' + inText(UNITS[def.type].name) + ').', '#ff8a7a', x, y);
   } else {
-    addMsg(att.owner, 'Your ' + UNITS[att.type].name + ' was destroyed attacking ' + unitLabel(def) + '.', '#ff8a7a', x, y);
-    addMsg(def.owner, 'Your ' + UNITS[def.type].name + ' defeated an attacking ' + unitLabel(att) + '.', '#9fe870', x, y);
+    addMsg(att.owner, 'Tvoj ' + inText(UNITS[att.type].name) + ' izgubljen je u napadu na ' + unitLabel(def, true) + '.', '#ff8a7a', x, y);
+    addMsg(def.owner, 'Tvoj ' + inText(UNITS[def.type].name) + ' odbio je napad ' + folk(G.players[att.owner]).gen + ' (' + inText(UNITS[att.type].name) + ').', '#9fe870', x, y);
   }
   G.players[loser.owner].warWeary += 2;
   killUnit(loser);
@@ -490,12 +495,12 @@ function captureCivilians(x, y, by) {
   unitsAt(x, y).forEach(function (o) {
     if (o.owner === by.owner || isMilitary(o)) return;
     if (UNITS[o.type].worker && !G.players[by.owner].barbarian) {
-      addMsg(o.owner, 'Your Worker was captured by the ' + G.players[by.owner].name + '!', '#ff8a7a', x, y);
-      addMsg(by.owner, 'You captured a ' + G.players[o.owner].adj + ' Worker.', '#9fe870', x, y);
+      addMsg(o.owner, G.players[by.owner].name + ' su zarobili tvog radnika!', '#ff8a7a', x, y);
+      addMsg(by.owner, 'Zarobljen je radnik ' + folk(G.players[o.owner]).gen + '.', '#9fe870', x, y);
       o.owner = by.owner; o.order = null; o.job = null; o.path = null; o.auto = false;
       o.moves = 0;
     } else {
-      addMsg(o.owner, 'Your ' + UNITS[o.type].name + ' was killed by ' + unitLabel(by) + '.', '#ff8a7a', x, y);
+      addMsg(o.owner, unitLabel(by) + ' uništio je tvoju jedinicu (' + inText(UNITS[o.type].name) + ').', '#ff8a7a', x, y);
       killUnit(o);
     }
   });
@@ -506,7 +511,7 @@ function sackCity(city, barb) {
   var loot = Math.min(owner.gold, 20 + city.pop * 5);
   owner.gold -= loot;
   if (city.pop > 1) city.pop--;
-  addMsg(owner.id, 'Barbarians sacked ' + city.name + '! They stole ' + loot + ' gold.', '#ff8a7a', city.x, city.y);
+  addMsg(owner.id, BANDITS.name + ' su opljačkali mjesto ' + city.name + '! Odnijeli su ' + loot + ' zlata.', '#ff8a7a', city.x, city.y);
   killUnit(barb);
 }
 
@@ -530,7 +535,7 @@ function cityName(p) {
     var n = list[p.nameIdx++];
     if (!used[n]) return n;
   }
-  return 'New ' + list[rnd(list.length)] + ' ' + (++p.nameIdx - list.length);
+  return list[rnd(list.length)] + ' ' + (++p.nameIdx - list.length + 1);
 }
 
 function foundCity(u) {
@@ -549,7 +554,7 @@ function foundCity(u) {
   updateTerritory();
   c.build = p.human ? { type: 'unit', key: 'warrior' } : aiChooseBuild(c);
   refreshCity(c);
-  addMsg(p.id, c.name + ' has been founded.', '#ffd27a', c.x, c.y);
+  addMsg(p.id, c.name + ': mjesto je osnovano.', '#ffd27a', c.x, c.y);
   if (isHuman(p.id)) updateVisibility();
   return c;
 }
@@ -605,10 +610,10 @@ function centerYield(c) {
 }
 
 var FOCUS = {
-  balanced:   { f: 1.4, p: 1.4, g: 0.8, name: 'Balanced' },
-  food:       { f: 2.6, p: 0.6, g: 0.4, name: 'Food' },
-  production: { f: 0.9, p: 2.4, g: 0.5, name: 'Production' },
-  gold:       { f: 0.9, p: 0.6, g: 2.2, name: 'Gold' },
+  balanced:   { f: 1.4, p: 1.4, g: 0.8, name: 'Sve' },
+  food:       { f: 2.6, p: 0.6, g: 0.4, name: 'Hrana' },
+  production: { f: 0.9, p: 2.4, g: 0.5, name: 'Rad' },
+  gold:       { f: 0.9, p: 0.6, g: 2.2, name: 'Zlato' },
 };
 
 function enemyOnTile(k, owner) {
@@ -757,8 +762,8 @@ function buildDef(item) {
 }
 
 function buildName(item) {
-  if (!item) return 'Nothing';
-  if (item.type === 'wealth') return 'Trade Goods';
+  if (!item) return 'Ništa';
+  if (item.type === 'wealth') return 'Trgovina';
   return buildDef(item).name;
 }
 
@@ -867,22 +872,22 @@ function completeBuild(c, p) {
     var vet = !UNITS[item.key].civilian && !!c.buildings.barracks;
     if (UNITS[item.key].settler) c.pop--;
     createUnit(p.id, item.key, c.x, c.y, vet);
-    addMsg(p.id, c.name + ' trained a ' + d.name + '.', '#cfe6ff', c.x, c.y);
+    addMsg(p.id, c.name + ': spreman je ' + inText(d.name) + '.', '#cfe6ff', c.x, c.y);
     c.build = p.human ? null : aiChooseBuild(c);
   } else if (item.type === 'building') {
     c.buildings[item.key] = true;
-    addMsg(p.id, c.name + ' built a ' + d.name + '.', '#cfe6ff', c.x, c.y);
+    addMsg(p.id, c.name + ': izgrađeno (' + inText(d.name) + ').', '#cfe6ff', c.x, c.y);
     c.build = p.human ? null : aiChooseBuild(c);
   } else if (item.type === 'wonder') {
     c.buildings[item.key] = true;
     G.wonders[item.key] = c.id;
-    var msg = 'The ' + p.adj + ' have completed the ' + d.name + ' in ' + c.name + '!';
-    G.players.forEach(function (o) { if (o.id === p.id) addMsg(o.id, c.name + ' completed the ' + d.name + '!', '#ffd27a', c.x, c.y); else addMsg(o.id, msg, '#ffd27a'); });
+    var msg = p.name + ' su dovršili čudo „' + d.name + '“ u mjestu ' + c.name + '!';
+    G.players.forEach(function (o) { if (o.id === p.id) addMsg(o.id, c.name + ': dovršeno je čudo „' + d.name + '“!', '#ffd27a', c.x, c.y); else addMsg(o.id, msg, '#ffd27a'); });
     // Everyone else racing for it loses the target (production is kept).
     for (var id in G.cities) {
       var oc = G.cities[id];
       if (oc !== c && oc.build && oc.build.type === 'wonder' && oc.build.key === item.key) {
-        addMsg(oc.owner, oc.name + ' can no longer build the ' + d.name + '.', '#ff8a7a', oc.x, oc.y);
+        addMsg(oc.owner, oc.name + ': čudo „' + d.name + '“ više se ne može graditi.', '#ff8a7a', oc.x, oc.y);
         oc.build = G.players[oc.owner].human ? null : aiChooseBuild(oc);
       }
     }
@@ -904,14 +909,14 @@ function processProduction(c, p, prod) {
   var d = buildDef(c.build);
   if (!hasGoods(p, d.goods)) {
     c.prod = cost;
-    if (!c.waitMsg) addMsg(p.id, c.name + ' is waiting for ' + goodsText(d.goods) + ' to finish the ' + d.name + '.', '#ffb070', c.x, c.y);
+    if (!c.waitMsg) addMsg(p.id, c.name + ': gradnja stoji (' + inText(d.name) + '), treba ' + goodsText(d.goods) + '.', '#ffb070', c.x, c.y);
     c.waitMsg = true;
     if (!p.human && Math.random() < 0.3) c.build = aiChooseBuild(c, true);
     return;
   }
   if (c.build.type === 'unit' && UNITS[c.build.key].settler && c.pop < 2) {
     c.prod = cost;
-    if (!c.waitMsg) addMsg(p.id, c.name + ' must grow to size 2 to complete the Settler.', '#ffb070', c.x, c.y);
+    if (!c.waitMsg) addMsg(p.id, c.name + ': za naseljenika mjesto mora imati barem 2 stanovnika.', '#ffb070', c.x, c.y);
     c.waitMsg = true;
     return;
   }
@@ -927,8 +932,8 @@ function captureCity(c, newOwner, byUnit) {
   var old = G.players[c.owner], np = G.players[newOwner];
   captureCivilians(c.x, c.y, byUnit);
   if (c.pop <= 1) {
-    addMsg(old.id, c.name + ' has been destroyed by the ' + np.name + '!', '#ff5a4a', c.x, c.y);
-    addMsg(np.id, 'You razed ' + c.name + '.', '#ffd27a', c.x, c.y);
+    addMsg(old.id, np.name + ' su razorili mjesto ' + c.name + '!', '#ff5a4a', c.x, c.y);
+    addMsg(np.id, 'Mjesto ' + c.name + ' je razoreno.', '#ffd27a', c.x, c.y);
     destroyCity(c);
   } else {
     c.pop--;
@@ -942,9 +947,9 @@ function captureCity(c, newOwner, byUnit) {
     }
     c.buildings = kept;
     c.build = np.human ? null : aiChooseBuild(c);
-    addMsg(old.id, c.name + ' has been captured by the ' + np.name + '!', '#ff5a4a', c.x, c.y);
-    addMsg(np.id, 'You captured ' + c.name + '!', '#9fe870', c.x, c.y);
-    if (!np.human && G.human >= 0 && old.id !== G.human) addMsg(G.human, 'The ' + np.name + ' captured ' + c.name + ' from the ' + old.name + '.', '#e8e0c8');
+    addMsg(old.id, np.name + ' su osvojili mjesto ' + c.name + '!', '#ff5a4a', c.x, c.y);
+    addMsg(np.id, 'Mjesto ' + c.name + ' sada je tvoje!', '#9fe870', c.x, c.y);
+    if (!np.human && G.human >= 0 && old.id !== G.human) addMsg(G.human, np.name + ' su oteli mjesto ' + c.name + ' (prije: ' + old.name + ').', '#e8e0c8');
   }
   old.lostCities++;
   np.wins += 3;
@@ -973,9 +978,9 @@ function checkElimination(p) {
   p.alive = false;
   playerUnits(p.id).forEach(killUnit);
   G.players.forEach(function (o) {
-    if (o.id !== p.id) addMsg(o.id, 'The ' + p.name + ' civilization has been destroyed!', '#ffd27a');
+    if (o.id !== p.id) addMsg(o.id, p.name + ' su nestali s karte!', '#ffd27a');
   });
-  if (p.human) addMsg(p.id, 'Your civilization has fallen.', '#ff5a4a');
+  if (p.human) addMsg(p.id, 'Tvoj narod je propao.', '#ff5a4a');
 }
 
 // ---------------------------------------------------------------- diplomacy
@@ -986,8 +991,8 @@ function checkContact(a, b) {
   G.diplo[a][b].met = G.diplo[b][a].met = true;
   var other = isHuman(a) ? G.players[b] : isHuman(b) ? G.players[a] : null;
   if (other) {
-    addMsg(G.human, 'You have made contact with the ' + other.name + ', led by ' + other.leader + '.', '#ffd27a');
-    queueEvent({ key: 'notice', params: { title: 'First Contact', text: other.leader + ' of the ' + other.name + ' greets you.\n"' + pickRandom(['May our peoples prosper side by side.', 'We are watching you closely, stranger.', 'Our borders are open to traders, not to soldiers.', 'The world is large enough for both of us... for now.']) + '"', civ: other.id } });
+    addMsg(G.human, 'Prvi susret: ' + other.name + ', vodi ih ' + other.leader + '.', '#ffd27a');
+    queueEvent({ key: 'notice', params: { title: 'Prvi susret', text: other.leader + ', vođa ' + folk(other).gen + ', pozdravlja te.\n"' + pickRandom(['Neka naša sela cvjetaju jedno uz drugo.', 'Držimo te na oku, samo da znaš.', 'Naše su granice otvorene trgovcima, a ne vojnicima.', 'Podravina je dovoljno velika za sve nas... zasad.']) + '"', civ: other.id } });
   }
 }
 
@@ -997,12 +1002,12 @@ function declareWar(a, b) {
   G.diplo[a][b].since = G.diplo[b][a].since = G.turn;
   var A = G.players[a], B = G.players[b];
   if (isHuman(b)) {
-    addMsg(b, 'The ' + A.name + ' have declared war on you!', '#ff5a4a');
-    queueEvent({ key: 'notice', params: { title: 'War!', text: A.leader + ' of the ' + A.name + ' has declared war on you!', civ: a } });
+    addMsg(b, A.name + ' ti objavljuju rat!', '#ff5a4a');
+    queueEvent({ key: 'notice', params: { title: 'Rat!', text: A.leader + ', vođa ' + folk(A).gen + ', objavljuje ti rat!', civ: a } });
   } else if (isHuman(a)) {
-    addMsg(a, 'You declared war on the ' + B.name + '.', '#ff8a7a');
+    addMsg(a, 'U ratu si s ' + B.name + 'ma.', '#ff8a7a');
   } else if (G.human >= 0 && G.diplo[G.human][a].met) {
-    addMsg(G.human, 'The ' + A.name + ' declared war on the ' + B.name + '.', '#e8e0c8');
+    addMsg(G.human, A.name + ' su u ratu s ' + B.name + 'ma.', '#e8e0c8');
   }
   // Units inside the other side's cities are expelled to keep things simple.
   hook('changed', 'diplo');
@@ -1014,9 +1019,9 @@ function makePeace(a, b) {
   G.diplo[a][b].since = G.diplo[b][a].since = G.turn;
   if (isHuman(a) || isHuman(b)) {
     var o = G.players[isHuman(a) ? b : a];
-    addMsg(G.human, 'Peace has been signed with the ' + o.name + '.', '#9fe870');
+    addMsg(G.human, 'Potpisan je mir s ' + o.name + 'ma.', '#9fe870');
   } else if (G.human >= 0 && G.diplo[G.human][a].met) {
-    addMsg(G.human, 'The ' + G.players[a].name + ' and the ' + G.players[b].name + ' have made peace.', '#e8e0c8');
+    addMsg(G.human, G.players[a].name + ' su sklopili mir s ' + G.players[b].name + 'ma.', '#e8e0c8');
   }
   hook('changed', 'diplo');
 }
@@ -1107,7 +1112,7 @@ function nextTowardGoal(p) {
 function learnTech(p, key) {
   p.techs[key] = true;
   p.numTechs++;
-  addMsg(p.id, 'Your scholars have discovered ' + TECHS[key].name + '!', '#9fd8ff');
+  addMsg(p.id, 'Novo otkriće: ' + TECHS[key].name + '!', '#9fd8ff');
   if (p.human) hook('techLearned', p, key);
 }
 
@@ -1152,28 +1157,28 @@ function factionTargets(p) {
   Object.keys(FACTIONS).forEach(function (f) { out[f] = { v: 50, why: [] }; });
   function add(f, v, why) { if (!v) return; v = Math.round(v); out[f].v += v; out[f].why.push((v > 0 ? '+' : '') + v + ' ' + why); }
 
-  add('military', clamp((mil / n - 1) * 8, -15, 15), 'army size');
-  add('military', clamp(p.wins - p.losses, -15, 15), 'battles won/lost');
+  add('military', clamp((mil / n - 1) * 8, -15, 15), 'veličina vojske');
+  add('military', clamp(p.wins - p.losses, -15, 15), 'ishod bitaka');
   var atWarCount = 0;
   G.players.forEach(function (o) { if (o.id !== p.id && !o.barbarian && o.alive && G.diplo[p.id][o.id].war) atWarCount++; });
-  if (atWarCount) add('peasants', -5 * atWarCount, 'war');
+  if (atWarCount) add('peasants', -5 * atWarCount, 'rat');
 
   var temples = cs.filter(function (c) { return c.buildings.temple; }).length;
   var cath = cs.filter(function (c) { return c.buildings.cathedral; }).length;
-  add('clergy', 15 * temples / n + 10 * cath / n - 10, 'temples & cathedrals');
-  if (hasGlobal(p, 'happy') && cs.some(function (c) { return c.buildings.chapel; })) add('clergy', 10, "Michelangelo's Chapel");
+  add('clergy', 15 * temples / n + 10 * cath / n - 10, 'kapelice i crkve');
+  if (hasGlobal(p, 'happy') && cs.some(function (c) { return c.buildings.chapel; })) add('clergy', 10, WONDERS.chapel.name);
 
   var markets = cs.filter(function (c) { return c.buildings.marketplace; }).length;
-  add('merchants', 12 * markets / n - 6, 'marketplaces');
-  add('merchants', p.gold < 0 ? -15 : clamp(p.gold / 40, 0, 10), 'treasury');
+  add('merchants', 12 * markets / n - 6, 'tržnice');
+  add('merchants', p.gold < 0 ? -15 : clamp(p.gold / 40, 0, 10), 'riznica');
 
   var mood = 0, food = 0;
   cs.forEach(function (c) { if (c.yields) { mood += c.yields.mood; food += c.yields.surplus; } });
-  add('peasants', clamp(mood / n * 4, -20, 15), 'city happiness');
-  add('peasants', clamp(food / n * 2, -10, 8), 'food supply');
+  add('peasants', clamp(mood / n * 4, -20, 15), 'sreća u mjestima');
+  add('peasants', clamp(food / n * 2, -10, 8), 'opskrba hranom');
 
   var tx = TAX_RATES[p.tax].fx;
-  for (var f in tx) add(f, tx[f], TAX_RATES[p.tax].name.toLowerCase() + ' taxes');
+  for (var f in tx) add(f, tx[f], inText(TAX_RATES[p.tax].name) + ' porezi');
   for (var k in p.edicts) {
     if (!p.edicts[k]) continue;
     var fx = EDICTS[k].fx;
@@ -1181,7 +1186,7 @@ function factionTargets(p) {
   }
   p.factionMods.forEach(function (m) { add(m.f, m.v, m.why); });
   var lib = hasGlobal(p, 'approval');
-  if (lib) Object.keys(FACTIONS).forEach(function (f) { add(f, lib, 'Statue of Liberty'); });
+  if (lib) Object.keys(FACTIONS).forEach(function (f) { add(f, lib, WONDERS.liberty.name); });
   Object.keys(out).forEach(function (f) { out[f].v = clamp(out[f].v, 0, 100); });
   return out;
 }
@@ -1196,7 +1201,7 @@ function updateApproval(p) {
   p.approval = sum / 4;
   p.factionMods = p.factionMods.filter(function (m) { return --m.turns > 0; });
   if (p.approval < 25 && G.turn > 20 && Math.random() < 0.15) spawnRebels(p);
-  else if (p.approval < 32 && G.turn % 5 === 0) addMsg(p.id, 'Approval of your rule is dangerously low (' + Math.round(p.approval) + '%). Rebels may rise.', '#ffb070');
+  else if (p.approval < 32 && G.turn % 5 === 0) addMsg(p.id, 'Zadovoljstvo tvojom vlašću opasno je nisko (' + Math.round(p.approval) + '%). Prijeti pobuna.', '#ffb070');
 }
 
 function endOfTurnPlayer(p) {
@@ -1210,7 +1215,7 @@ function endOfTurnPlayer(p) {
   });
   cs.forEach(function (c) {
     var y = refreshCity(c);
-    if (y.disorder) addMsg(p.id, 'Civil disorder in ' + c.name + '! Production halted.', '#ff8a7a', c.x, c.y);
+    if (y.disorder) addMsg(p.id, c.name + ': neredi! Proizvodnja stoji.', '#ff8a7a', c.x, c.y);
     // Food and growth.
     c.food += y.surplus;
     var need = growThreshold(c);
@@ -1221,10 +1226,10 @@ function endOfTurnPlayer(p) {
         if (c.pop === 8) updateTerritory();
       } else {
         c.food = need;
-        if (G.turn % 10 === 0) addMsg(p.id, c.name + ' needs more housing to grow (' + (c.buildings.aqueduct ? 'Sewer System' : 'Aqueduct') + ').', '#ffb070', c.x, c.y);
+        if (G.turn % 10 === 0) addMsg(p.id, c.name + ': za rast treba još kuća (' + BUILDINGS[c.buildings.aqueduct ? 'sewer' : 'aqueduct'].name + ').', '#ffb070', c.x, c.y);
       }
     } else if (c.food < 0) {
-      if (c.pop > 1) { c.pop--; addMsg(p.id, 'Famine in ' + c.name + '! The city shrinks.', '#ff8a7a', c.x, c.y); }
+      if (c.pop > 1) { c.pop--; addMsg(p.id, c.name + ': glad! Ljudi je sve manje.', '#ff8a7a', c.x, c.y); }
       c.food = 0;
     }
     processProduction(c, p, y.prod);
@@ -1285,10 +1290,10 @@ function sellSomething(p) {
   if (best) {
     delete bc.buildings[best];
     p.gold += Math.floor(BUILDINGS[best].cost / 3);
-    addMsg(p.id, 'Bankrupt! The ' + BUILDINGS[best].name + ' in ' + bc.name + ' was sold.', '#ff5a4a', bc.x, bc.y);
+    addMsg(p.id, 'Bankrot! Prodano: ' + BUILDINGS[best].name + ' (' + bc.name + ').', '#ff5a4a', bc.x, bc.y);
   } else {
     var u = playerUnits(p.id).filter(isMilitary)[0];
-    if (u) { killUnit(u); addMsg(p.id, 'Bankrupt! A ' + UNITS[u.type].name + ' deserted.', '#ff5a4a'); }
+    if (u) { killUnit(u); addMsg(p.id, 'Bankrot! Pobjegao je ' + inText(UNITS[u.type].name) + '.', '#ff5a4a'); }
   }
   if (p.gold < 0) p.gold = 0;
 }
@@ -1368,8 +1373,8 @@ function spawnRebels(p) {
   if (!spots.length) return;
   var s = pickRandom(spots), n = 1 + rnd(2);
   for (var i = 0; i < n; i++) createUnit(barb.id, barbUnitType(), s[0], s[1]);
-  addMsg(p.id, 'Rebels have taken up arms near ' + c.name + '!', '#ff5a4a', s[0], s[1]);
-  queueEvent({ key: 'notice', params: { title: 'Rebellion!', text: 'Discontent with your rule has boiled over. Armed rebels have appeared near ' + c.name + '.\nRaise approval with edicts, temples, markets and full granaries.' } });
+  addMsg(p.id, 'Pobunjenici se dižu na oružje kod mjesta ' + c.name + '!', '#ff5a4a', s[0], s[1]);
+  queueEvent({ key: 'notice', params: { title: 'Pobuna!', text: 'Ljudima je prekipjelo. Naoružani pobunjenici pojavili su se kod mjesta ' + c.name + '.\nZadovoljstvo dižu ukazi, kapelice, tržnice i pune žitnice.' } });
 }
 
 function randomCity(p, filter) {
@@ -1381,108 +1386,108 @@ function randomCity(p, filter) {
 var EVENTS = {
   notice: {
     text: function (pr) { return pr.text; }, title: function (pr) { return pr.title; },
-    options: [{ label: 'OK', apply: function () {} }],
+    options: [{ label: 'U redu', apply: function () {} }],
   },
   drought: {
-    title: function () { return 'Drought'; },
+    title: function () { return 'Suša'; },
     make: function (p) { var c = randomCity(p, function (c) { return c.food > 5; }); return c && { city: c.id }; },
-    text: function (pr) { return 'A severe drought strikes the fields around ' + G.cities[pr.city].name + '.'; },
+    text: function (pr) { return 'Teška suša pogodila je polja oko mjesta ' + G.cities[pr.city].name + '.'; },
     options: [
-      { label: 'Send relief (-30 gold)', can: function (p) { return p.gold >= 30; }, apply: function (p) { p.gold -= 30; p.factionMods.push({ f: 'peasants', v: 5, turns: 10, why: 'drought relief' }); } },
-      { label: 'Let them cope', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) c.food = 0; p.factionMods.push({ f: 'peasants', v: -10, turns: 12, why: 'ignored drought' }); } },
+      { label: 'Pošalji pomoć (-30 zlata)', can: function (p) { return p.gold >= 30; }, apply: function (p) { p.gold -= 30; p.factionMods.push({ f: 'peasants', v: 5, turns: 10, why: 'pomoć u suši' }); } },
+      { label: 'Neka se snađu', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) c.food = 0; p.factionMods.push({ f: 'peasants', v: -10, turns: 12, why: 'suša bez pomoći' }); } },
     ],
   },
   caravan: {
-    title: function () { return 'Merchant Caravan'; },
+    title: function () { return 'Trgovačka karavana'; },
     make: function () { return {}; },
-    text: function () { return 'A caravan of foreign merchants offers 25 wood and 15 stone for 40 gold.'; },
+    text: function () { return 'Strani trgovci nude 25 drva i 15 kamena za 40 zlata.'; },
     options: [
-      { label: 'Buy the goods (-40 gold)', can: function (p) { return p.gold >= 40; }, apply: function (p) { p.gold -= 40; p.goods.wood += 25; p.goods.stone += 15; p.factionMods.push({ f: 'merchants', v: 6, turns: 10, why: 'caravan trade' }); } },
-      { label: 'Send them away', apply: function () {} },
+      { label: 'Kupi robu (-40 zlata)', can: function (p) { return p.gold >= 40; }, apply: function (p) { p.gold -= 40; p.goods.wood += 25; p.goods.stone += 15; p.factionMods.push({ f: 'merchants', v: 6, turns: 10, why: 'trgovina s karavanom' }); } },
+      { label: 'Otpravi ih', apply: function () {} },
     ],
   },
   goldstrike: {
-    title: function () { return 'Gold Strike!'; },
+    title: function () { return 'Zlatna žila!'; },
     make: function () { return { amount: 40 + rnd(40) }; },
-    text: function (pr) { return 'Prospectors have struck a rich vein of gold. The treasury gains ' + pr.amount + ' gold.'; },
-    options: [{ label: 'Splendid!', apply: function (p, pr) { p.gold += pr.amount; } }],
+    text: function (pr) { return 'Ispirači su na Dravi našli bogatu zlatnu žilu. Riznica dobiva ' + pr.amount + ' zlata.'; },
+    options: [{ label: 'Krasno!', apply: function (p, pr) { p.gold += pr.amount; } }],
   },
   plague: {
-    title: function () { return 'Plague'; },
+    title: function () { return 'Kuga'; },
     make: function (p) { var c = randomCity(p, function (c) { return c.pop >= 4 && !c.buildings.aqueduct; }); return c && { city: c.id }; },
-    text: function (pr) { return 'Plague has broken out in crowded ' + G.cities[pr.city].name + '. An Aqueduct would have kept the water clean.'; },
+    text: function (pr) { return 'U prenapučenom mjestu ' + G.cities[pr.city].name + ' izbila je kuga. Vodovod bi sačuvao čistu vodu.'; },
     options: [
-      { label: 'Hire physicians (-50 gold)', can: function (p) { return p.gold >= 50; }, apply: function (p) { p.gold -= 50; } },
-      { label: 'Quarantine the city (-2 pop)', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) c.pop = Math.max(1, c.pop - 2); p.factionMods.push({ f: 'peasants', v: -8, turns: 10, why: 'plague' }); } },
+      { label: 'Plati liječnike (-50 zlata)', can: function (p) { return p.gold >= 50; }, apply: function (p) { p.gold -= 50; } },
+      { label: 'Zatvori mjesto (-2 stanovnika)', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) c.pop = Math.max(1, c.pop - 2); p.factionMods.push({ f: 'peasants', v: -8, turns: 10, why: 'kuga' }); } },
     ],
   },
   ceremony: {
-    title: function () { return 'The Clergy Petition'; },
+    title: function () { return 'Molba svećenstva'; },
     make: function () { return {}; },
-    text: function () { return 'The high priests demand a grand ceremony to honour the gods.'; },
+    text: function () { return 'Župnici mole veliku procesiju na dan sveca zaštitnika.'; },
     options: [
-      { label: 'Hold the ceremony (-35 gold)', can: function (p) { return p.gold >= 35; }, apply: function (p) { p.gold -= 35; p.factionMods.push({ f: 'clergy', v: 15, turns: 20, why: 'grand ceremony' }); } },
-      { label: 'Refuse', apply: function (p) { p.factionMods.push({ f: 'clergy', v: -12, turns: 15, why: 'refused ceremony' }); } },
+      { label: 'Održi procesiju (-35 zlata)', can: function (p) { return p.gold >= 35; }, apply: function (p) { p.gold -= 35; p.factionMods.push({ f: 'clergy', v: 15, turns: 20, why: 'velika procesija' }); } },
+      { label: 'Odbij', apply: function (p) { p.factionMods.push({ f: 'clergy', v: -12, turns: 15, why: 'odbijena procesija' }); } },
     ],
   },
   parade: {
-    title: function () { return 'The Generals Request'; },
+    title: function () { return 'Zahtjev časnika'; },
     make: function () { return {}; },
-    text: function () { return 'Your generals ask for a victory parade and a bonus for the troops.'; },
+    text: function () { return 'Časnici traže svečani mimohod i nagradu za vojsku.'; },
     options: [
-      { label: 'Fund the parade (-30 gold)', can: function (p) { return p.gold >= 30; }, apply: function (p) { p.gold -= 30; p.factionMods.push({ f: 'military', v: 15, turns: 20, why: 'military parade' }); } },
-      { label: 'Refuse', apply: function (p) { p.factionMods.push({ f: 'military', v: -10, turns: 15, why: 'refused parade' }); } },
+      { label: 'Plati mimohod (-30 zlata)', can: function (p) { return p.gold >= 30; }, apply: function (p) { p.gold -= 30; p.factionMods.push({ f: 'military', v: 15, turns: 20, why: 'vojni mimohod' }); } },
+      { label: 'Odbij', apply: function (p) { p.factionMods.push({ f: 'military', v: -10, turns: 15, why: 'odbijen mimohod' }); } },
     ],
   },
   strike: {
-    title: function () { return 'Workers on Strike'; },
+    title: function () { return 'Štrajk radnika'; },
     make: function (p) { var c = randomCity(p, function (c) { return c.pop >= 3 && c.prod > 0; }); return c && { city: c.id }; },
-    text: function (pr) { return 'The workers of ' + G.cities[pr.city].name + ' down their tools and demand better pay.'; },
+    text: function (pr) { return 'Radnici su odložili alat i traže veće plaće. Mjesto: ' + G.cities[pr.city].name + '.'; },
     options: [
-      { label: 'Raise wages (-35 gold)', can: function (p) { return p.gold >= 35; }, apply: function (p) { p.gold -= 35; p.factionMods.push({ f: 'peasants', v: 8, turns: 15, why: 'raised wages' }); } },
-      { label: 'Break the strike', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) c.prod = 0; p.factionMods.push({ f: 'peasants', v: -12, turns: 15, why: 'broke strike' }, { f: 'military', v: 5, turns: 10, why: 'broke strike' }); } },
+      { label: 'Povisi plaće (-35 zlata)', can: function (p) { return p.gold >= 35; }, apply: function (p) { p.gold -= 35; p.factionMods.push({ f: 'peasants', v: 8, turns: 15, why: 'veće plaće' }); } },
+      { label: 'Slomi štrajk', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) c.prod = 0; p.factionMods.push({ f: 'peasants', v: -12, turns: 15, why: 'slomljen štrajk' }, { f: 'military', v: 5, turns: 10, why: 'slomljen štrajk' }); } },
     ],
   },
   scholar: {
-    title: function () { return 'A Wandering Scholar'; },
+    title: function () { return 'Putujući učenjak'; },
     make: function (p) { return p.research ? {} : null; },
-    text: function () { return 'A wandering scholar offers to share their knowledge with your academies.'; },
-    options: [{ label: 'Welcome them', apply: function (p) { if (p.research) p.sci += Math.floor(techCost(p, p.research) * 0.5); } }],
+    text: function () { return 'Putujući učenjak nudi svoje znanje tvojim školama.'; },
+    options: [{ label: 'Dobro došao!', apply: function (p) { if (p.research) p.sci += Math.floor(techCost(p, p.research) * 0.5); } }],
   },
   fire: {
-    title: function () { return 'Great Fire'; },
+    title: function () { return 'Veliki požar'; },
     make: function (p) {
       var c = randomCity(p, function (c) { return Object.keys(c.buildings).some(function (b) { return BUILDINGS[b] && b !== 'palace'; }); });
       if (!c) return null;
       var bs = Object.keys(c.buildings).filter(function (b) { return BUILDINGS[b] && b !== 'palace'; });
       return { city: c.id, b: pickRandom(bs) };
     },
-    text: function (pr) { return 'A fire is spreading through ' + G.cities[pr.city].name + ' and threatens the ' + BUILDINGS[pr.b].name + '.'; },
+    text: function (pr) { return 'Mjestom ' + G.cities[pr.city].name + ' širi se požar. U opasnosti: ' + BUILDINGS[pr.b].name + '.'; },
     options: [
-      { label: 'Pay the fire brigade (-50 gold)', can: function (p) { return p.gold >= 50; }, apply: function (p) { p.gold -= 50; } },
-      { label: 'Let it burn', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) delete c.buildings[pr.b]; } },
+      { label: 'Plati vatrogasce (-50 zlata)', can: function (p) { return p.gold >= 50; }, apply: function (p) { p.gold -= 50; } },
+      { label: 'Neka gori', apply: function (p, pr) { var c = G.cities[pr.city]; if (c) delete c.buildings[pr.b]; } },
     ],
   },
   harvest: {
-    title: function () { return 'Bountiful Harvest'; },
+    title: function () { return 'Bogata žetva'; },
     make: function () { return {}; },
-    text: function () { return 'Perfect weather has blessed the harvest. Every granary fills up.'; },
-    options: [{ label: 'Wonderful', apply: function (p) { playerCities(p.id).forEach(function (c) { c.food += Math.floor(growThreshold(c) / 2); }); p.factionMods.push({ f: 'peasants', v: 6, turns: 10, why: 'good harvest' }); } }],
+    text: function () { return 'Vrijeme je poslužilo i žetva je bogata. Pune se sve žitnice.'; },
+    options: [{ label: 'Divno', apply: function (p) { playerCities(p.id).forEach(function (c) { c.food += Math.floor(growThreshold(c) / 2); }); p.factionMods.push({ f: 'peasants', v: 6, turns: 10, why: 'dobra žetva' }); } }],
   },
   peaceOffer: {
-    title: function () { return 'Peace Proposal'; },
-    text: function (pr) { var o = G.players[pr.from]; return o.leader + ' of the ' + o.name + ' proposes an end to the war.'; },
+    title: function () { return 'Ponuda mira'; },
+    text: function (pr) { var o = G.players[pr.from]; return o.leader + ', vođa ' + folk(o).gen + ', nudi kraj rata.'; },
     options: [
-      { label: 'Accept peace', apply: function (p, pr) { makePeace(p.id, pr.from); } },
-      { label: 'The war goes on', apply: function () {} },
+      { label: 'Prihvati mir', apply: function (p, pr) { makePeace(p.id, pr.from); } },
+      { label: 'Rat se nastavlja', apply: function () {} },
     ],
   },
   tribute: {
-    title: function () { return 'Demand for Tribute'; },
-    text: function (pr) { var o = G.players[pr.from]; return o.leader + ' of the ' + o.name + ' demands ' + pr.amount + ' gold, or there will be war!'; },
+    title: function () { return 'Danak ili rat'; },
+    text: function (pr) { var o = G.players[pr.from]; return o.leader + ', vođa ' + folk(o).gen + ', traži ' + pr.amount + ' zlata, inače slijedi rat!'; },
     options: [
-      { label: 'Pay tribute', can: function (p, pr) { return p.gold >= pr.amount; }, apply: function (p, pr) { p.gold -= pr.amount; G.players[pr.from].gold += pr.amount; p.factionMods.push({ f: 'military', v: -10, turns: 15, why: 'paid tribute' }); } },
-      { label: 'Refuse', apply: function (p, pr) { declareWar(pr.from, p.id); } },
+      { label: 'Plati danak', can: function (p, pr) { return p.gold >= pr.amount; }, apply: function (p, pr) { p.gold -= pr.amount; G.players[pr.from].gold += pr.amount; p.factionMods.push({ f: 'military', v: -10, turns: 15, why: 'plaćen danak' }); } },
+      { label: 'Odbij', apply: function (p, pr) { declareWar(pr.from, p.id); } },
     ],
   },
 };
@@ -1660,11 +1665,27 @@ function hasSave() {
   try { return !!localStorage.getItem('civ_save'); } catch (e) { return false; }
 }
 
+// Games saved when the peoples were still Romans and Greeks go on in Podravina.
+function moveToPodravina() {
+  G.players.forEach(function (p) {
+    var civ = folk(p), n = 0;
+    p.name = civ.name; p.leader = civ.leader; p.color = civ.color;
+    Object.keys(G.cities).forEach(function (id) {
+      if (G.cities[id].origOwner !== p.id || !civ.cities.length) return;
+      var round = Math.floor(n / civ.cities.length);
+      G.cities[id].name = civ.cities[n % civ.cities.length] + (round ? ' ' + (round + 1) : '');
+      n++;
+    });
+  });
+  G.version = 2;
+}
+
 function loadGame() {
   try {
     var s = localStorage.getItem('civ_save');
     if (!s) return false;
     G = JSON.parse(s);
+    if (G.version < 2) moveToPodravina();
     rebuildIndex();
     updateTerritory();
     updateVisibility();
