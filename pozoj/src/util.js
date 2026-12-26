@@ -1,21 +1,13 @@
 // Shared constants, small helpers, seeded noise and the save state.
-const W = 1024, H = 768, TS = 32;
-const FONT = '"Alegreya Sans", Georgia, serif';
-const TITLE_FONT = 'Cinzel, Georgia, serif';
-const SAVE_KEY = 'skyrim.save.v1';
+const W = 1024, H = 768, TILE = 32;
+const K = RES;                       // the canvas is K times larger than the game
+const TEXT_FONT = 'Nunito, "Trebuchet MS", sans-serif';
+const SAVE_KEY = 'pozoj.save.v1';
 
 let S = null;   // the save state, plain JSON
 let G = null;   // the running GameScene
-let UI = null;  // the running UIScene
+let UI = null;  // the pages and bars over the canvas
 
-function mulberry32(a) {
-    return function () {
-        a |= 0; a = a + 0x6D2B79F5 | 0;
-        let t = Math.imul(a ^ a >>> 15, 1 | a);
-        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
-        return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-}
 function hash2(x, y, s) { const h = Math.sin(x * 127.1 + y * 311.7 + s * 74.7) * 43758.5453; return h - Math.floor(h); }
 function vnoise(x, y, s) {
     const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
@@ -39,31 +31,30 @@ function angDiff(a, b) {
     while (d < -Math.PI) d += Math.PI * 2;
     return d;
 }
-const tilePx = t => t * TS + TS / 2;
+const tilePx = t => t * TILE + TILE / 2;
 
 function newState() {
     return {
         v: 1, level: 1, xp: 0, lvlPending: 0,
         hpMax: 100, mpMax: 100, spMax: 100, hp: 100, mp: 100, sp: 100,
         gold: 40, arrows: 0,
-        inv: { iron_sword: 1, hide_armor: 1, potion_hp: 2, sweetroll: 1 },
-        weapon: 'iron_sword', armor: 'hide_armor', bow: null, hand: 'sword',
-        spells: ['flames', 'healing'], spell: 0,
-        words: {}, shouts: {}, souls: 0,
-        q: 0, f: { claw: 0, bounty: 0 },
+        inv: { batina: 1, prsluk: 1, caj: 2, gibanica: 1 },
+        weapon: 'batina', armor: 'prsluk', bow: null, hand: 'melee',
+        spells: ['zerava', 'kamilica'], spell: 0,
+        tolls: {},
+        q: 0, f: { jana: 0, bara: 0, mara: 0, pevec: 0, vepar: 0 },
         killed: {}, opened: {}, found: {}, flags: {},
-        map: 'world', x: tilePx(28), y: tilePx(84), time: 8 * 60,
+        map: 'world', x: tilePx(24), y: tilePx(47), time: 8 * 60,
         intro: false, kills: 0,
     };
 }
+function restore() { for (const k of ['hp', 'mp', 'sp']) S[k] = S[k + 'Max']; }
 const xpNeed = lvl => 60 + lvl * 45;
 
 function saveGame() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(S)); } catch (e) { /* storage blocked */ } }
 function loadSave() {
     try {
         const s = JSON.parse(localStorage.getItem(SAVE_KEY));
-        if (s && s.v === 1) return Object.assign(newState(), s);
-    } catch (e) { /* storage blocked or corrupt */ }
-    return null;
+        return s && s.v === 1 ? s : null;
+    } catch (e) { return null; }
 }
-function hasSave() { return !!loadSave(); }
