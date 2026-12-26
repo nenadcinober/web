@@ -1,7 +1,7 @@
 // Everything on top of the picture: the bars and the little map, and every page with writing on it.
 // It is all HTML in one sheet of 1024 x 768 that is kept over the canvas.
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-const CONTROLS = [['WASD', 'hodanje'], ['Shift', 'trčanje'], ['Lijevi klik', 'udarac'], ['Shift + klik', 'snažan udarac'], ['Desni klik / F', 'čarolija'], ['R', 'druga čarolija'], ['Q', 'oružje / luk'], ['E', 'razgovor, škrinje, vrata'], ['Z X C', 'ručno zvonce'], ['1 2 3', 'zdravlje, čarolija, snaga'], ['I', 'torba'], ['J', 'dnevnik'], ['M', 'karta'], ['L', 'nova razina'], ['N', 'zvuk'], ['Esc', 'stanka']];
+const CONTROLS = [['WASD', 'hodanje'], ['Shift', 'trčanje'], ['Lijevi klik', 'udarac'], ['Shift + klik', 'snažan udarac'], ['Space', 'odskok'], ['Desni klik / F', 'čarolija'], ['R', 'druga čarolija'], ['Q', 'oružje / luk'], ['E', 'razgovor, škrinje, vrata'], ['Z X C', 'ručno zvonce'], ['1 2 3', 'zdravlje, čarolija, snaga'], ['I', 'torba'], ['J', 'dnevnik'], ['M', 'karta'], ['L', 'nova razina'], ['N', 'zvuk'], ['Esc', 'stanka']];
 const STAT = { hp: 'zdravlja', mp: 'čarolije', sp: 'snage' };
 
 class GameUI {
@@ -47,7 +47,7 @@ class GameUI {
         for (const k of ['hp', 'mp', 'sp']) this.set(`.bar.${k} i`, 'width', pct(S[k] / S[k + 'Max']));
         this.set('#xp i', 'width', pct(S.xp / xpNeed(S.level))); this.set('#lvl', 'text', S.lvlPending ? 'L!' : String(S.level)); this.set('#lvl', 'class', S.lvlPending ? 'up' : ''); this.set('#gold span', 'text', String(S.gold));
         this.pain = Math.max(0, this.pain - ms * 0.0014); const low = S.hp / S.hpMax < 0.25 && !G.dead ? 0.35 + Math.sin(G.now / 180) * 0.15 : 0; this.set('#pain', 'opacity', Math.max(this.pain, low).toFixed(2));
-        const boss = G.dragons.find(d => d.state !== 'dead') || G.foes.find(f => f.def.boss && f.hunting);
+        const boss = G.dragons.find(fighting) || G.foes.find(f => f.def.boss && f.hunting);
         const t = boss || (this.target && this.target.hp > 0 && G.now - this.targetAt < 5000 ? this.target : null);
         this.set('#boss', 'hidden', !t); if (t) { this.set('#boss span', 'text', t.def.name); this.set('#boss i', 'width', pct(t.hp / t.maxHp)); this.set('#boss', 'class', t.def.boss ? 'chief' : ''); }
         const f = G.focus; this.set('#prompt', 'text', f ? f.label : ''); this.set('#prompt', 'opacity', f ? '1' : '0');
@@ -65,7 +65,7 @@ class GameUI {
         const at = (x, y) => [(x * s - px) * z, (y * s - py) * z], dot = (x, y, r, c) => { g.beginPath(); g.arc(R + x, R + y, r, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 3; g.strokeStyle = Brush.INK; g.stroke(); };
         for (const n of G.npcs) dot(...at(n.spr.x, n.spr.y), 5, '#fff6e4');
         for (const f of G.foes) if (f.hunting) dot(...at(f.x, f.y), 6, '#e0302a');
-        for (const d of G.dragons) if (d.state !== 'dead') dot(...at(d.x, d.y), 13, '#e0302a');
+        for (const d of G.dragons) if (fighting(d)) dot(...at(d.x, d.y), 13, '#e0302a');
         for (const t of this.questTargets()) {
             let [x, y] = at(t.x, t.y); const d = Math.hypot(x, y), far = d > 122, a = Math.atan2(y, x); if (far) { x = Math.cos(a) * 122; y = Math.sin(a) * 122; }
             g.save(); g.translate(R + x, R + y); g.fillStyle = t.main ? '#ffd02c' : '#d8ecff'; g.strokeStyle = Brush.INK; g.lineWidth = 3.4; g.beginPath();
@@ -127,8 +127,9 @@ class GameUI {
                 return btn(`${this.img(id)}<span>${esc(it.name)}<small>${why || this.info(id)}</small></span><em>${it.price}</em>`, () => {
                     S.gold -= it.price; Sfx.play('coin');
                     if (it.kind === 'arrows') S.arrows += it.qty; else S.inv[id] = (S.inv[id] || 0) + 1;
-                    if (it.kind === 'tome') G.useItem(id); if (it.kind === 'bow') { if (!S.bow) S.bow = id; Art.figure(G, 'dudek', 'bow'); }
-                    if ((it.kind === 'weapon' && it.dmg > ITEMS[S.weapon].dmg) || (it.kind === 'armor' && it.armor > ITEMS[S.armor].armor)) S[it.kind] = id;
+                    if (it.kind === 'tome') G.useItem(id); if (it.kind === 'bow') Art.figure(G, 'dudek', 'bow');
+                    const worth = { weapon: 'dmg', bow: 'dmg', armor: 'armor' }[it.kind], now = ITEMS[S[it.kind]];
+                    if (worth && (!now || it[worth] > now[worth])) S[it.kind] = id;
                     G.dressHero(); G.save(); this.openShop(title, list);
                 }, 'item', !!why);
             }).join('');
@@ -181,7 +182,7 @@ class GameUI {
     }
     intro() {
         this.wait('intro', '<p>Pod Kalnikom spava pozoj, zmaj iz jajca crnog pevca.</p><p>Tri zvona drže ga u snu: Jana, Bara i Mara. Tri sestre iz iste peći.</p><p>Noćas su sve tri nestale.</p><p>Jutros se Dudek probudio, a zvono nije.</p><p class="go">Klikni ili Enter</p>', () => {
-            S.intro = true; this.closeMenu(); G.questUpdate('main', 'Novi zadatak'); this.notify('WASD hodanje, klik udarac, desni klik čarolija, E razgovor. Esc pokazuje sve tipke.');
+            S.intro = true; this.closeMenu(); G.questUpdate('main', 'Novi zadatak'); this.notify('WASD hodanje, klik udarac, Space odskok, desni klik čarolija, E razgovor. Esc pokazuje sve tipke.');
         });
     }
     title() {
@@ -190,5 +191,5 @@ class GameUI {
         const fresh = () => { if (save) this.page('title', btn => this.titleHTML(`<p class="ask">Nova igra briše spremljenu. Sigurno?</p>${btn('Ipak ne', () => this.title(), 'main')}${btn('Kreni ispočetka', () => run(newState()))}`)); else run(newState()); };
         this.page('title', btn => this.titleHTML((save ? btn('Nastavi', () => run(save), 'main') : '') + btn('Nova igra', fresh, save ? '' : 'main')));
     }
-    titleHTML(body) { return `<img class="back" src="${this.back}" alt=""><img class="name" src="${Art.title()}" alt="Pozoj"><h2>Tri ukradena zvona</h2><div class="stack">${body}</div><p class="tip">WASD hodanje · klik udarac · desni klik čarolija · E razgovor · Esc sve tipke</p>`; }
+    titleHTML(body) { return `<img class="back" src="${this.back}" alt=""><img class="name" src="${Art.title()}" alt="Pozoj"><h2>Tri ukradena zvona</h2><div class="stack">${body}</div><p class="tip">WASD hodanje · klik udarac · Space odskok · desni klik čarolija · E razgovor · Esc sve tipke</p>`; }
 }

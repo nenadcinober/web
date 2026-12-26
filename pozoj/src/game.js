@@ -11,6 +11,13 @@ const TALL = { voluharica: 20, lisica: 38, vuk: 42, vepar: 44, gubavica: 40, krt
 const BELL_ORDER = [1, 0, 2];
 const LAMP_LIT = ['lantern', 'fire', 'torch'];
 const strength = () => 1 + (S.level - 1) * 0.05;
+const DODGE = { cost: 20, speed: 560, ms: 200, safe: 260, wait: 450 };
+// where each pozoj lives, in tiles: how near wakes it and where it comes from; beyond HUNT it gives up
+const LAIRS = { young: { x: 105, y: 78, wake: 330, from: [109, 74] }, old: { x: 17, y: 79, wake: 270, from: [17, 72] } };
+const HUNT = 900;
+// how long the old one hears nothing after he has come, and after he has got up again
+const DEAF = 7000;
+const fighting = d => d.state !== 'dead' && d.state !== 'leave';
 
 class GameScene extends Phaser.Scene {
     constructor() { super('Game'); }
@@ -19,7 +26,7 @@ class GameScene extends Phaser.Scene {
         G = this;
         const M = this.M = World.maps[S.map];
         this.now = 0; this.unlockAt = 0; this.dead = false; this.changing = false;
-        this.atkReady = 0; this.castReady = 0; this.tollReady = {}; this.invulnUntil = 0; this.slowUntil = 0;
+        this.atkReady = 0; this.castReady = 0; this.dodgeReady = 0; this.tollReady = {}; this.invulnUntil = 0; this.slowUntil = 0;
         this.lastHurt = -99999; this.mpUseAt = -99999; this.spUseAt = -99999; this.tick = 0; this.saveAt = 20000;
         this.dash = null; this.kb = null; this.focus = null; this.ringing = 0; this.rung = [];
 
@@ -52,7 +59,7 @@ class GameScene extends Phaser.Scene {
         this.input.mouse.disableContextMenu();
         this.input.on('pointerdown', ptr => { Sfx.init(); if (!this.locked()) { if (ptr.rightButtonDown()) this.castPress(); else this.attack(); } });
         const on = (k, fn) => keys[k].on('down', () => { if (!this.locked()) fn(); });
-        on('SPACE', () => this.attack()); on('F', () => this.castPress()); on('E', () => this.interact()); on('Q', () => this.toggleHand()); on('R', () => this.cycleSpell());
+        on('SPACE', () => this.dodge()); on('F', () => this.castPress()); on('E', () => this.interact()); on('Q', () => this.toggleHand()); on('R', () => this.cycleSpell());
         on('Z', () => this.toll('grom')); on('X', () => this.toll('vihor')); on('C', () => this.toll('olovo'));
         on('ONE', () => this.quickPotion('hp')); on('TWO', () => this.quickPotion('mp')); on('THREE', () => this.quickPotion('sp'));
         this.events.off('resume', this.onResume, this).on('resume', this.onResume, this);
@@ -132,7 +139,7 @@ class GameScene extends Phaser.Scene {
         this.foeGroup.add(f);
         f.body.setSize(bw * RES, 10 * RES).setOffset((Figures.AX * size - bw / 2) * RES, (Figures.AY * size - 10) * RES);
         Object.assign(f, { def, k, hp: def.hp, maxHp: def.hp, home: { x, y }, uid: opt.uid, sleep: !!opt.sleep, dormant: !!opt.dormant, neutral: !!def.neutral, tall: (TALL[k] || 62) * size, motion: new Motion(Math.random()),
-            nextAtk: 0, hunting: false, stunUntil: 0, wanderUntil: 0, windAt: 0, spitReady: 0, clangReady: 0, slowUntil: 0, detourUntil: 0, detour: 1, hitAt: -99999, wa: 0, wv: 0 });
+            nextAtk: 0, hunting: false, stunUntil: 0, wanderUntil: 0, windAt: 0, spitReady: 0, clangReady: 0, slowUntil: 0, detourUntil: 0, detour: 1, hitAt: -99999, shoves: 0, wa: 0, wv: 0 });
         this.foes.push(f);
         return f;
     }
@@ -191,7 +198,7 @@ class GameScene extends Phaser.Scene {
     }
     // the blow somebody has drawn back for
     strikeFrom(f, ang) {
-        const p = this.player;
+        const p = this.player; f.shoves = 0;
         if (f.def.ranged) { this.shoot({ x: f.x, y: f.y - 38, ang: Math.atan2(p.y - 30 - (f.y - 38), p.x - f.x), speed: 430, dmg: f.def.dmg, tex: 'arrow', foe: true }); Sfx.play('arrow'); return; }
         Sfx.play('swing');
         if (dist(f.x, f.y, p.x, p.y) < f.def.range + 18) this.hurtPlayer(f.def.dmg, f.x, f.y, f.def.heavy ? 520 : 120);
@@ -199,12 +206,17 @@ class GameScene extends Phaser.Scene {
 
     hurtFoe(f, dmg, ang, kb = 120, opts = {}) {
         if (!f.active || f.hp <= 0 || f.dormant) return;
+        if (this.now - f.hitAt > 1500) f.shoves = 0;
         f.hp -= dmg; f.hitAt = this.now; f.hunting = true; f.neutral = false; f.motion.flinch();
         if (f.sleep) this.wake(f);
         f.setTintFill(0xffffff);
         this.time.delayedCall(70, () => f.active && f.clearTint());
         this.floatText(f.x + rnd(-8, 8), f.y - f.tall - 8, String(Math.max(1, Math.round(dmg))), opts.col || '#fff0b0', 19);
-        if (kb) { f.body.setVelocity(Math.cos(ang) * kb * 2.2, Math.sin(ang) * kb * 2.2); f.stunUntil = this.now + (opts.stun || 160); if (!f.def.boss) f.windAt = 0; }
+        // two shoves, or one that spoils a blow, and it stands firm until it has struck; only the bell and a power blow get through
+        if (kb && (opts.breaks || f.shoves < 2)) {
+            f.body.setVelocity(Math.cos(ang) * kb * 2.2, Math.sin(ang) * kb * 2.2); f.stunUntil = this.now + (opts.stun || 160); f.shoves++;
+            if (f.windAt && !f.def.boss && (opts.breaks || !f.def.heavy)) { f.windAt = 0; f.shoves = 2; }
+        }
         if (opts.slow) f.slowUntil = this.now + 3000;
         UI.target = f; UI.targetAt = this.now;
         Sfx.play('hit');
@@ -234,12 +246,15 @@ class GameScene extends Phaser.Scene {
 
     // ---------- pozoji ----------
     spawnDragon(k, x, y) {
-        const def = FOES[k], d = { k, def, hp: def.hp, maxHp: def.hp, x, y, alt: 340, dir: -1, state: 'fly', stateUntil: this.now + 10000, circ: rnd(0, 6), breathReady: this.now + 3500, biteReady: 0, biteAt: 0, biteUntil: 0, breathFrom: 0, breathUntil: 0, burnTick: 0, felled: false, way: 0, turnAt: 0 };
+        const def = FOES[k], d = { k, def, hp: def.hp, maxHp: def.hp, x, y, alt: 340, dir: -1, circ: rnd(0, 6), breathReady: this.now + 3500, biteReady: 0, biteAt: 0, biteUntil: 0, breathFrom: 0, breathUntil: 0, burnTick: 0, felled: false, way: 0, turnAt: 0, rage: false };
+        this.takeOff(d, 10000);
         d.spr = Art.pozoj(this, k); d.shadow = this.add.image(x, y, 'shadow').setDepth(-50);
         this.dragons.push(d);
         Sfx.play('roar'); this.cameras.main.shake(900, 0.008); UI.big(def.name, def.cry);
         return d;
     }
+    // up for ms; the old one comes down only when felled, so for him it is until he can hear the bell
+    takeOff(d, ms) { d.state = 'fly'; d.felled = false; d.deafUntil = this.now + DEAF; d.stateUntil = this.now + (d.def.skyborn ? DEAF : ms); }
     // how far a point on the ground is from the body lying along x; lift is how high above it to look
     dragonGap(d, x, y, lift = 0) { const s = d.def.size, a = clamp(x, d.x - 110 * s, d.x + 130 * s); return Math.max(0, dist(x, y, a, d.y - 20 - lift) - 34 * s); }
 
@@ -250,30 +265,35 @@ class GameScene extends Phaser.Scene {
         const now = this.now, p = this.player, dx = p.x - d.x, dy = p.y - d.y, dd = Math.hypot(dx, dy), s = d.def.size;
         let frame = 'fly' + Math.floor(now / 95) % 6;
         const glide = (tx, ty, top, pull) => { const a = Math.atan2(ty - d.y, tx - d.x), v = Math.min(top, dist(d.x, d.y, tx, ty) * pull + 20); d.x += Math.cos(a) * v * dt; d.y += Math.sin(a) * v * dt; if (Math.abs(tx - d.x) > 30 && now > d.turnAt) { const n = tx > d.x ? 1 : -1; if (n !== d.dir) { d.dir = n; d.turnAt = now + 700; } } };
+        const lair = LAIRS[d.k], hx = tilePx(lair.x), hy = tilePx(lair.y);
+        if (fighting(d) && !this.dead && dist(p.x, p.y, hx, hy) > HUNT) this.dragonLeave(d);
+        if (d.rage && fighting(d)) this.lights.now(d.x, d.y - d.alt - 90 * s, 330, '#ff5a20');
         if (d.state === 'dead') { d.alt = Math.max(0, d.alt - 340 * dt); frame = d.alt > 6 ? 'fly3' : 'down'; }
+        else if (d.state === 'leave') { glide(hx, hy, 420, 2.2); d.alt += 150 * dt; }
         else if (d.state === 'fly') {
             d.circ += dt * 0.55; glide(p.x + Math.cos(d.circ) * 320, p.y + 130 + Math.sin(d.circ) * 150, 330, 2.2);
             d.alt += (170 - d.alt) * Math.min(1, dt * 1.5);
             if (now > d.breathReady && dd < 600 && !this.dead) {
-                d.breathReady = now + (d.def.skyborn ? 2600 : 3300); d.dir = dx > 0 ? 1 : -1; d.turnAt = now + 900;
-                if (d.def.skyborn && Math.random() < 0.55) this.dropBells();
+                d.breathReady = now + (d.rage ? 2000 : d.def.skyborn ? 2600 : 3300); d.dir = dx > 0 ? 1 : -1; d.turnAt = now + 900;
+                if (d.def.skyborn && Math.random() < 0.55) this.dropBells(d);
                 else {
                     Sfx.play('breath');
-                    for (let i = -1; i <= 1; i++) this.time.delayedCall(i * 120 + 120, () => {
-                        if (d.state === 'dead') return;
+                    const fan = d.rage ? 2 : 1;
+                    for (let i = -fan; i <= fan; i++) this.time.delayedCall((i + fan) * 120, () => {
+                        if (!fighting(d)) return;
                         const mx = d.x + d.dir * 190 * s, my = d.y - d.alt - 120 * s;
                         this.shoot({ x: mx, y: my, ang: Math.atan2(p.y - 24 - my, p.x - mx) + i * 0.16, speed: 380, dmg: d.def.dmg * 0.6, tex: d.def.shot, foe: true, fire: d.def.shot === 'fireball', high: true, life: 1.8 });
                     });
                 }
             }
             if (now > d.stateUntil) {
-                if (d.def.skyborn) { d.stateUntil = now + 7000; UI.notify('U zraku mu ne možeš ništa. Obori ga Olovnim zvonom (C)!'); }
+                if (d.def.skyborn) { d.stateUntil = now + 7000; UI.notify('U zraku mu ne možeš ništa, ali opet čuje. Obori ga Olovnim zvonom (C)!'); }
                 else { d.state = 'land'; d.landX = p.x + rnd(-1, 1) * 120 - Math.sign(dx || 1) * 150; d.landY = p.y - 20; }
             }
         } else if (d.state === 'land') {
             glide(d.landX, d.landY, 280, 3); d.alt = Math.max(0, d.alt - (d.felled ? 420 : 210) * dt);
             if (dist(d.x, d.y, d.landX, d.landY) < 14 && d.alt < 5) {
-                d.state = 'ground'; d.alt = 0; d.stateUntil = now + (d.felled ? 11000 : 8500); d.stunUntil = now + (d.felled ? 1600 : 500); d.breathReady = Math.max(d.breathReady, now + 2400);
+                d.state = 'ground'; d.alt = 0; d.stateUntil = now + (d.rage ? 8000 : d.felled ? 11000 : 8500); d.stunUntil = now + (d.felled ? 1600 : 500); d.breathReady = Math.max(d.breathReady, now + 2400);
                 Sfx.play('boom'); this.cameras.main.shake(400, 0.012); this.dust(d.x, d.y, 22, 130 * s);
             }
         } else {
@@ -287,14 +307,14 @@ class GameScene extends Phaser.Scene {
             else {
                 const tx = p.x - d.dir * 170 * s, away = dist(d.x, d.y, tx, p.y);
                 if (away > 26) { glide(tx, p.y, 90, 3); if (Math.sign(dx) !== d.dir && Math.abs(dx) > 40 && now > d.turnAt) { d.dir = Math.sign(dx); d.turnAt = now + 1200; } d.way += dt * 5; frame = 'step' + Math.floor(d.way) % 4; }
-                if (this.inJaws(d) && now > d.biteReady && !this.dead) { d.biteReady = now + 1700; d.biteAt = now + 420; }
+                if (this.inJaws(d) && now > d.biteReady && !this.dead) { d.biteReady = now + (d.rage ? 1250 : 1700); d.biteAt = now + 420; }
                 else if (now > d.breathReady && dd < 460 && !this.dead) {
                     if (Math.sign(dx)) d.dir = Math.sign(dx);
                     d.breathReady = now + 5200; d.breathFrom = now + 480; d.breathUntil = now + 1900;
                     this.floatText(d.x + d.dir * 150 * s, d.y - 230 * s, d.k === 'old' ? 'HRRRAAA!' : 'KUKU-RAAA!', '#ffb060', 26); Sfx.play('roar'); this.time.delayedCall(480, () => Sfx.play('breath'));
                 }
             }
-            if (now > d.stateUntil && now > d.breathUntil && !d.biteAt) { d.state = 'fly'; d.stateUntil = now + 9000; d.felled = false; Sfx.play('roar'); this.dust(d.x, d.y, 16, 120 * s); }
+            if (now > d.stateUntil && now > d.breathUntil && !d.biteAt) { this.takeOff(d, 9000); Sfx.play('roar'); this.dust(d.x, d.y, 16, 120 * s); }
         }
         d.spr.setTexture(`poz_${d.k}_${frame}`).setPosition(d.x, d.y - d.alt).setFlipX(d.dir < 0).setDepth(d.alt > 30 ? 80000 : d.y + 4);
         const h = clamp(1 - d.alt / 500, 0.35, 1);
@@ -316,31 +336,42 @@ class GameScene extends Phaser.Scene {
         if (ux > 60 * s && ux < 420 * s && Math.abs(p.y - d.y) < (40 + ux * 0.2) * s) this.hurtPlayer(d.def.dmg * 0.22, mx, d.y, 0);
     }
     // the old one shakes the stolen bells loose over the hero
-    dropBells() {
+    dropBells(d) {
         Sfx.play('roar'); UI.notify('Pozoj trese ukradena zvona. Pazi glavu!');
-        for (let i = 0; i < 6; i++) {
+        for (let i = 0; i < (d.rage ? 10 : 6); i++) {
             const tx = this.player.x + rnd(-200, 200), ty = this.player.y + rnd(-150, 150);
             this.time.delayedCall(i * 260, () => {
+                if (!fighting(d)) return;
                 const ring = this.add.ellipse(tx, ty, 110, 48, 0xff5020, 0.3).setDepth(-40).setStrokeStyle(3, 0xffd060, 0.95);
                 const b = Things.place(this, 'falling', tx, ty - 640).setDepth(80001).setAngle(rnd(-14, 14));
                 this.tweens.add({ targets: ring, scale: { from: 0.4, to: 1 }, duration: 1100 });
                 this.tweens.add({ targets: b, y: ty - 24, duration: 1100, ease: 'Quad.in', onComplete: () => {
                     ring.destroy(); Sfx.play('gong'); this.cameras.main.shake(200, 0.008); this.dust(tx, ty, 9, 50);
                     this.tweens.add({ targets: b, y: ty - 60, angle: b.angle * 3, alpha: 0, duration: 420, ease: 'Quad.out', onComplete: () => b.destroy() });
-                    if (dist(tx, ty, this.player.x, this.player.y) < 62) this.hurtPlayer(32, tx, ty, 300);
+                    if (fighting(d) && dist(tx, ty, this.player.x, this.player.y) < 62) this.hurtPlayer(32, tx, ty, 300);
                 } });
             });
         }
     }
     hurtDragon(d, dmg, opts = {}) {
-        if (d.state === 'dead') return;
+        if (!fighting(d)) return;
         if (d.def.skyborn && d.state === 'fly') { if (this.now > (d.shrugAt || 0)) { d.shrugAt = this.now + 1200; this.floatText(d.x, d.y - d.alt - 200, 'Ni ne osjeća!', '#e0e0e0', 20); } return; }
         d.hp -= dmg; d.spr.setTintFill(0xffffff);
         this.time.delayedCall(70, () => d.spr.active && d.spr.clearTint());
         this.floatText(d.x + rnd(-50, 50), d.y - d.alt - 150 * d.def.size, String(Math.max(1, Math.round(dmg))), opts.col || '#fff0b0', 23);
         Sfx.play('hit');
         if (d.hp <= 0) this.dragonDie(d);
+        else if (d.def.skyborn && !d.rage && d.hp < d.maxHp / 2) {
+            d.rage = true; d.stateUntil = this.now;
+            UI.big('Pozoj se razbjesnio', 'Tek se sad probudio do kraja!'); this.cameras.main.shake(700, 0.01);
+        }
     }
+    // too far from its lair it gives up, and it is whole again when somebody comes back
+    dragonLeave(d) {
+        d.state = 'leave'; Sfx.play('roar'); UI.notify(d.def.name + ' se vraća u svoje gnijezdo.');
+        this.tweens.add({ targets: d.spr, alpha: 0, delay: 1200, duration: 1300, onComplete: () => this.dropDragon(d) });
+    }
+    dropDragon(d) { d.spr.destroy(); d.shadow.destroy(); this.dragons = this.dragons.filter(x => x !== d); }
     dragonDie(d) {
         d.hp = 0; d.state = 'dead'; S.killed[d.k] = true;
         Sfx.play('roar'); this.cameras.main.shake(800, 0.01); this.addXP(d.def.xp);
@@ -350,7 +381,7 @@ class GameScene extends Phaser.Scene {
             Sfx.play('gift');
             for (let i = 0; i < 50; i++) this.puff(d.x + rnd(-150, 150), d.y - rnd(0, 90), 'glow', { vx: rnd(-30, 30), vy: rnd(-150, -50), life: rnd(1200, 2400), s0: 0.9, s1: 0.1, tint: pick([0xffd060, 0xffa040, 0xfff0c0]), blend: true, depth: 80002 });
             UI.big(d.k === 'old' ? 'Stari Pozoj spava' : 'Tučonosac je pao', d.k === 'old' ? 'Ovaj put zauvijek.' : 'Među granama gnijezda leži Mara.');
-            this.tweens.add({ targets: [d.spr], alpha: 0, delay: 14000, duration: 2500, onComplete: () => { d.spr.destroy(); d.shadow.destroy(); this.dragons = this.dragons.filter(x => x !== d); } });
+            this.tweens.add({ targets: [d.spr], alpha: 0, delay: 14000, duration: 2500, onComplete: () => this.dropDragon(d) });
         });
         this.save();
     }
@@ -366,8 +397,21 @@ class GameScene extends Phaser.Scene {
         if (power) { S.sp -= 25; this.spUseAt = this.now; }
         this.atkReady = this.now + (power ? 750 : 420); p.motion.strike(); Sfx.play('swing');
         this.slash(px + Math.cos(ang) * 22, py - 6 + Math.sin(ang) * 22, ang, power);
-        for (const f of this.foes.slice()) { const fy = f.y - 20 * f.size, fd = dist(px, py, f.x, fy); if (fd < reach + f.def.rad && (fd < f.def.rad || Math.abs(angDiff(Math.atan2(fy - py, f.x - px), ang)) < 1.25)) this.hurtFoe(f, dmg, ang, power ? 260 : 120); }
+        for (const f of this.foes.slice()) { const fy = f.y - 20 * f.size, fd = dist(px, py, f.x, fy); if (fd < reach + f.def.rad && (fd < f.def.rad || Math.abs(angDiff(Math.atan2(fy - py, f.x - px), ang)) < 1.25)) this.hurtFoe(f, dmg, ang, power ? 260 : 120, { breaks: power }); }
         for (const d of this.dragons) if (d.alt < 40 && this.dragonGap(d, px, py) < reach && (Math.abs(p.y - d.y) < 50 || Math.sign(d.y - 40 - py) === Math.sign(Math.sin(ang)) || Math.abs(Math.cos(ang)) > 0.7)) this.hurtDragon(d, dmg);
+    }
+    // a quick leap out of the way, back from the pointer when standing still
+    dodge() {
+        if (this.now < this.dodgeReady || this.dash && this.now < this.dash.until) return;
+        if (S.sp < DODGE.cost) { UI.notify('Nemaš snage za odskok.'); this.dodgeReady = this.now + 400; return; }
+        S.sp -= DODGE.cost; this.spUseAt = this.now; this.dodgeReady = this.now + DODGE.wait; this.atkReady = Math.max(this.atkReady, this.now + DODGE.ms);
+        this.rush(this.aimAngle() + Math.PI, DODGE.speed, DODGE.ms, DODGE.safe); this.dash.leap = true;
+        this.dust(this.player.x, this.player.y, 5, 10); Sfx.play('swing');
+    }
+    // carries the hero the way he is walking, or along ang, and nothing can hurt him meanwhile
+    rush(ang, speed, ms, safe) {
+        const [vx, vy] = this.steer(), a = vx || vy ? Math.atan2(vy, vx) : ang;
+        this.dash = { until: this.now + ms, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed }; this.invulnUntil = Math.max(this.invulnUntil, this.now + safe);
     }
     fireArrow() {
         if (S.arrows <= 0) { UI.notify('Nemaš strijela. Tipka Q vraća oružje u ruke.'); this.atkReady = this.now + 400; return; }
@@ -419,18 +463,19 @@ class GameScene extends Phaser.Scene {
         if (id === 'grom') {
             const range = [0, 150, 200, 260][lvl], kb = [0, 350, 550, 850][lvl], dmg = [0, 8, 14, 22][lvl];
             this.cameras.main.shake(300 + lvl * 100, 0.004 * lvl); this.wave(px, py, ang, range, 0xffe08a, 0.75);
-            for (const f of this.foes.slice()) { const a = Math.atan2(f.y - 20 - py, f.x - px); if (dist(px, py, f.x, f.y - 20) < range + f.def.rad && Math.abs(angDiff(a, ang)) < 0.75) this.hurtFoe(f, dmg, a, kb * (f.def.heavy || f.def.boss ? 0.4 : 1) / 2.2, { stun: 700 + lvl * 400, col: '#ffe9a0' }); }
+            for (const f of this.foes.slice()) { const a = Math.atan2(f.y - 20 - py, f.x - px); if (dist(px, py, f.x, f.y - 20) < range + f.def.rad && Math.abs(angDiff(a, ang)) < 0.75) this.hurtFoe(f, dmg, a, kb * (f.def.heavy || f.def.boss ? 0.4 : 1) / 2.2, { stun: 700 + lvl * 400, col: '#ffe9a0', breaks: true }); }
             for (const d of this.dragons) if (d.alt < 40 && this.dragonGap(d, px, py) < range && this.dragonAhead(d, px, py, ang, 1)) this.hurtDragon(d, dmg * 1.5, { col: '#ffe9a0' });
             for (const pr of this.proj) if (pr.foe && dist(px, py, pr.x, pr.y) < range) pr.life = 0;
         } else if (id === 'vihor') {
-            const [vx, vy] = this.steer(), a = vx || vy ? Math.atan2(vy, vx) : ang;
-            this.dash = { until: this.now + 240, vx: Math.cos(a) * 1150, vy: Math.sin(a) * 1150 }; this.invulnUntil = this.now + 300;
+            this.rush(ang, 1150, 240, 300);
         } else {
             this.cameras.main.shake(500, 0.008); this.wave(px, py, ang, 520, 0xb8a0ff, 0.9);
             for (const d of this.dragons) {
                 const dy = d.y - d.alt * 0.6;
-                if (d.state === 'dead' || dist(px, py, d.x, dy) > 640) continue;
-                if (d.state !== 'ground') { d.felled = true; d.state = 'land'; d.landX = d.x; d.landY = clamp(d.y, p.y - 60, p.y + 60); this.floatText(d.x, d.y - d.alt - 190, 'Pada!', '#d8c8ff', 28); } else d.stateUntil = this.now + 10000;
+                if (d.state !== 'fly' || dist(px, py, d.x, dy) > 640) continue;
+                // no use yet: the bell is ready again as soon as he can hear it
+                if (this.now < d.deafUntil) { this.tollReady[id] = d.deafUntil; UI.notify('Još mu tutnji u ušima i ne čuje zvono. Izdrži!'); }
+                else { d.felled = true; d.state = 'land'; d.landX = d.x; d.landY = clamp(d.y, p.y - 60, p.y + 60); this.floatText(d.x, d.y - d.alt - 190, 'Pada!', '#d8c8ff', 28); }
             }
         }
     }
@@ -521,7 +566,7 @@ class GameScene extends Phaser.Scene {
         S.time = (S.time + 60 + dist(this.player.x, this.player.y, x, y) / TILE * 3) % 1440;
         this.player.body.reset(x, y); this.cameras.main.centerOn(x, y).fadeIn(600); this.save();
     }
-    inCombat() { return this.dragons.some(d => d.state !== 'dead') || this.foes.some(f => f.hunting && dist(f.x, f.y, this.player.x, this.player.y) < 700); }
+    inCombat() { return this.dragons.some(fighting) || this.foes.some(f => f.hunting && dist(f.x, f.y, this.player.x, this.player.y) < 700); }
 
     hurtPlayer(dmg, sx, sy, kb = 0) {
         const p = this.player;
@@ -551,11 +596,11 @@ class GameScene extends Phaser.Scene {
             if (pr.fire || pr.spell) { this.lights.now(pr.x, pr.y, 130, pr.slow ? '#8ad8ff' : '#ff9a40'); if (Math.random() < 0.6) this.puff(pr.x, pr.y, 'glow', { life: 300, s0: 0.4, s1: 0.05, tint: pr.slow ? 0x9fe8ff : 0xff8a2a, blend: true, depth: pr.spr.depth - 1 }); }
             const tile = this.layer.getTileAtWorldXY(pr.x, pr.y + 26);
             if (!pr.high && (!tile || (tile.collides && tile.index !== TL.WATER))) pr.life = 0;
-            else if (pr.foe) { if (!this.dead && dist(pr.x, pr.y, p.x, p.y - 28) < 22) { this.hurtPlayer(pr.dmg, pr.x - pr.vx, pr.y - pr.vy, pr.high ? 120 : 40); if (pr.slow) this.slowUntil = this.now + 2500; pr.life = 0; } }
+            else if (pr.foe) { if (!this.dead && dist(pr.x, pr.y, p.x, p.y - 28) < 22) { if (pr.slow && this.now >= this.invulnUntil) this.slowUntil = this.now + 2500; this.hurtPlayer(pr.dmg, pr.x - pr.vx, pr.y - pr.vy, pr.high ? 120 : 40); pr.life = 0; } }
             else {
                 const f = this.foes.find(q => !q.dormant && dist(pr.x, pr.y, q.x, q.y - q.tall * 0.48) < q.def.rad + 10);
                 if (f) { this.hurtFoe(f, pr.dmg, Math.atan2(pr.vy, pr.vx), 90, { slow: pr.slow, col: pr.spell ? (pr.slow ? '#9fe8ff' : '#ffb050') : undefined }); pr.life = 0; }
-                else for (const d of this.dragons) if (d.state !== 'dead' && Math.min(this.dragonGap(d, pr.x, pr.y, d.alt + 50), this.dragonGap(d, pr.x, pr.y)) < 34) { this.hurtDragon(d, pr.dmg); pr.life = 0; break; }
+                else for (const d of this.dragons) if (fighting(d) && Math.min(this.dragonGap(d, pr.x, pr.y, d.alt + 50), this.dragonGap(d, pr.x, pr.y)) < 34) { this.hurtDragon(d, pr.dmg); pr.life = 0; break; }
             }
             if (pr.life <= 0) this.burst(pr);
         }
@@ -617,7 +662,7 @@ class GameScene extends Phaser.Scene {
             if (now - this.lastHurt > 4000) S.hp = Math.min(S.hpMax, S.hp + 1.5 * dt);
             p.setFlipX(Math.cos(this.aimAngle()) < 0);
             const frame = p.motion.pick(dt, p.x, p.y, moving, -1, sprint ? 62 : 46), ring = now < this.ringing;
-            this.show(p, ring ? 'shout' : frame); this.hand.setVisible(ring);
+            this.show(p, ring ? 'shout' : push && push.leap ? 'leap' : frame); this.hand.setVisible(ring);
             if (ring) this.hand.setPosition(p.x + (p.flipX ? -16 : 16), p.y - 56).setAngle(Math.sin(now / 45) * 26).setDepth(p.y + 1);
         }
         this.castHold(dt);
@@ -643,11 +688,13 @@ class GameScene extends Phaser.Scene {
     triggers() {
         if (this.M.dark || this.locked()) return;
         const p = this.player, near = (x, y, r) => dist(p.x, p.y, tilePx(x), tilePx(y)) < r;
+        const awake = { young: S.q >= 1 && !S.killed.young, old: S.q === 3 && !S.killed.old };
         // the pozoji are painted picture by picture while the hero is still on the way
-        if (S.q >= 1 && !S.killed.young && near(105, 78, 1000)) Art.pozojFrame(this, 'young');
-        if (S.q === 3 && !S.killed.old && near(17, 79, 1000)) Art.pozojFrame(this, 'old');
-        if (S.q >= 1 && !S.killed.young && !this.dragons.length && near(105, 78, 330)) this.spawnDragon('young', tilePx(109), tilePx(74));
-        if (S.q === 3 && !S.killed.old && !this.dragons.length && near(17, 79, 270)) this.spawnDragon('old', tilePx(17), tilePx(72));
+        for (const k in LAIRS) {
+            const L = LAIRS[k]; if (!awake[k]) continue;
+            if (near(L.x, L.y, 1000)) Art.pozojFrame(this, k);
+            if (!this.dragons.length && near(L.x, L.y, L.wake)) this.spawnDragon(k, ...L.from.map(tilePx));
+        }
         for (const k in this.M.locs) { const L = this.M.locs[k]; if (!S.found[k] && near(L.x, L.y, (Math.max(L.r, 3) + 4) * TILE)) { S.found[k] = true; UI.big(L.name, 'Novo mjesto na karti'); Sfx.play('quest'); this.save(); } }
     }
     // what the hero can use right now
