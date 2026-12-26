@@ -220,7 +220,7 @@ class GameScene extends Phaser.Scene {
         if (opts.slow) f.slowUntil = this.now + 3000;
         UI.target = f; UI.targetAt = this.now;
         Sfx.play('hit');
-        for (let i = 0; i < 6; i++) this.puff(f.x, f.y - f.tall * 0.5, 'spark', { vx: rnd(-150, 150), vy: rnd(-180, 40), life: 320, s0: 1.6, s1: 0.3, tint: pick([0xffe08a, 0xff8a4a, 0xffffff]) });
+        this.sparks(f.x, f.y - f.tall * 0.5);
         if (f.hp <= 0) this.killFoe(f);
     }
     killFoe(f) {
@@ -267,7 +267,10 @@ class GameScene extends Phaser.Scene {
         const glide = (tx, ty, top, pull) => { const a = Math.atan2(ty - d.y, tx - d.x), v = Math.min(top, dist(d.x, d.y, tx, ty) * pull + 20); d.x += Math.cos(a) * v * dt; d.y += Math.sin(a) * v * dt; if (Math.abs(tx - d.x) > 30 && now > d.turnAt) { const n = tx > d.x ? 1 : -1; if (n !== d.dir) { d.dir = n; d.turnAt = now + 700; } } };
         const lair = LAIRS[d.k], hx = tilePx(lair.x), hy = tilePx(lair.y);
         if (fighting(d) && !this.dead && dist(p.x, p.y, hx, hy) > HUNT) this.dragonLeave(d);
-        if (d.rage && fighting(d)) this.lights.now(d.x, d.y - d.alt - 90 * s, 330, '#ff5a20');
+        if (d.rage && fighting(d)) {
+            this.lights.now(d.x, d.y - d.alt - 90 * s, 330, '#ff5a20');
+            if (Math.random() < dt * 26) this.puff(d.x + rnd(-150, 110) * s, d.y - d.alt - rnd(70, 150) * s, 'glow', { vx: rnd(-25, 25), vy: rnd(-110, -50), life: rnd(500, 1000), s0: 0.32, s1: 0.04, tint: pick([0xff7a1c, 0xffc040]), blend: true, depth: d.alt > 30 ? 80001 : d.y + 5 });
+        }
         if (d.state === 'dead') { d.alt = Math.max(0, d.alt - 340 * dt); frame = d.alt > 6 ? 'fly3' : 'down'; }
         else if (d.state === 'leave') { glide(hx, hy, 420, 2.2); d.alt += 150 * dt; }
         else if (d.state === 'fly') {
@@ -316,7 +319,7 @@ class GameScene extends Phaser.Scene {
             }
             if (now > d.stateUntil && now > d.breathUntil && !d.biteAt) { this.takeOff(d, 9000); Sfx.play('roar'); this.dust(d.x, d.y, 16, 120 * s); }
         }
-        d.spr.setTexture(`poz_${d.k}_${frame}`).setPosition(d.x, d.y - d.alt).setFlipX(d.dir < 0).setDepth(d.alt > 30 ? 80000 : d.y + 4);
+        d.spr.setTexture(`poz_${d.rage && d.state !== 'dead' ? 'rage' : d.k}_${frame}`).setPosition(d.x, d.y - d.alt).setFlipX(d.dir < 0).setDepth(d.alt > 30 ? 80000 : d.y + 4);
         const h = clamp(1 - d.alt / 500, 0.35, 1);
         d.shadow.setPosition(d.x, d.y).setScale(8 * s * h, 3.6 * s * h).setAlpha(d.spr.alpha * (0.4 + 0.6 * h));
     }
@@ -356,13 +359,14 @@ class GameScene extends Phaser.Scene {
     hurtDragon(d, dmg, opts = {}) {
         if (!fighting(d)) return;
         if (d.def.skyborn && d.state === 'fly') { if (this.now > (d.shrugAt || 0)) { d.shrugAt = this.now + 1200; this.floatText(d.x, d.y - d.alt - 200, 'Ni ne osjeća!', '#e0e0e0', 20); } return; }
-        d.hp -= dmg; d.spr.setTintFill(0xffffff);
-        this.time.delayedCall(70, () => d.spr.active && d.spr.clearTint());
+        // he is too big to turn white with every blow, so he only darkens and sparks fly
+        d.hp -= dmg; d.spr.setTint(0xffa090); this.sparks(d.x + rnd(-60, 60) * d.def.size, d.y - d.alt - 100 * d.def.size, d.alt > 30 ? 80001 : d.y + 6);
+        this.time.delayedCall(90, () => d.spr.active && d.spr.clearTint());
         this.floatText(d.x + rnd(-50, 50), d.y - d.alt - 150 * d.def.size, String(Math.max(1, Math.round(dmg))), opts.col || '#fff0b0', 23);
         Sfx.play('hit');
         if (d.hp <= 0) this.dragonDie(d);
         else if (d.def.skyborn && !d.rage && d.hp < d.maxHp / 2) {
-            d.rage = true; d.stateUntil = this.now;
+            d.rage = true; d.stateUntil = this.now; while (Art.pozojFrame(this, d.k, 'rage'));
             UI.big('Pozoj se razbjesnio', 'Tek se sad probudio do kraja!'); this.cameras.main.shake(700, 0.01);
         }
     }
@@ -622,6 +626,7 @@ class GameScene extends Phaser.Scene {
         this.fx = this.fx.filter(f => f.life > 0);
     }
     dust(x, y, n, r) { for (let i = 0; i < n; i++) this.puff(x + rnd(-r, r), y + rnd(-r, r) * 0.25, 'glow', { vx: rnd(-60, 60), vy: rnd(-45, 0), life: rnd(500, 900), s0: 0.6, s1: 1.4, tint: this.M.dark ? 0xb08a60 : 0xd8c090, alpha: 0.45, depth: y + 6 }); }
+    sparks(x, y, depth) { for (let i = 0; i < 6; i++) this.puff(x, y, 'spark', { vx: rnd(-150, 150), vy: rnd(-180, 40), life: 320, s0: 1.6, s1: 0.3, tint: pick([0xffe08a, 0xff8a4a, 0xffffff]), depth }); }
     sparkle(x, y) { for (let i = 0; i < 16; i++) this.puff(x + rnd(-20, 20), y + rnd(-14, 14), 'glow', { vx: rnd(-50, 50), vy: rnd(-120, -30), life: rnd(500, 1000), s0: 0.35, s1: 0.04, tint: pick([0xffe08a, 0xffffff, 0xffb040]), blend: true, depth: y + 90 }); }
     slash(x, y, ang, big) {
         const g = this.add.graphics().setDepth(this.player.y + 40), r = big ? 46 : 36;
@@ -692,7 +697,7 @@ class GameScene extends Phaser.Scene {
         // the pozoji are painted picture by picture while the hero is still on the way
         for (const k in LAIRS) {
             const L = LAIRS[k]; if (!awake[k]) continue;
-            if (near(L.x, L.y, 1000)) Art.pozojFrame(this, k);
+            if (near(L.x, L.y, 1000) && !Art.pozojFrame(this, k) && FOES[k].skyborn) Art.pozojFrame(this, k, 'rage');
             if (!this.dragons.length && near(L.x, L.y, L.wake)) this.spawnDragon(k, ...L.from.map(tilePx));
         }
         for (const k in this.M.locs) { const L = this.M.locs[k]; if (!S.found[k] && near(L.x, L.y, (Math.max(L.r, 3) + 4) * TILE)) { S.found[k] = true; UI.big(L.name, 'Novo mjesto na karti'); Sfx.play('quest'); this.save(); } }

@@ -612,47 +612,67 @@ const Figures = (() => {
     // ================================================================================ beasts
     // Painted in the same box, standing on y = 63.
     const phase = name => (+name.slice(-1) || 0);
-    // a fox or, in other colours, a wolf
-    function lisica(x, name, F = '#ee7424', W = '#fff4e0', D = '#3a2028') {
-        const i = phase(name), walk = name.startsWith('walk'), t = i / 8 * TAU, bite = name.startsWith('strike'), crouch = name.startsWith('wind'), dead = name === 'down' || name === 'fall';
+    // How a beast on four legs is carried in each picture: how far forward, how high, how the feet go.
+    function gait(name) {
+        const i = phase(name), walk = name.startsWith('walk'), bite = name.startsWith('strike'), wind = name.startsWith('wind'), dead = name === 'down' || name === 'fall', hurt = name === 'hurt', t = i / 8 * TAU;
+        return { i, t, walk, bite, wind, dead, hurt, bob: walk ? Math.sin(t * 2) * 1.4 : wind ? 3 : bite ? -2 : hurt ? 2 : [0, 0.5, 0.8, 0.4][i % 4], dx: bite ? 8 : wind || hurt ? -4 : 0,
+            foot: (k, sw = 6) => [walk ? Math.cos(t + k) * sw : 0, walk ? Math.max(0, Math.sin(t + k)) * 5 : 0] };
+    }
+    // over on its back; back is how high the back is when it stands, so that it lies on the ground
+    const topple = (x, name, back) => { x.translate(24, 63); x.rotate(name === 'down' ? Math.PI : -0.8); if (name === 'down') x.translate(-24, -back); else x.translate(-14, -60); };
+    // a blow throws the front up and back
+    const recoil = x => { x.translate(8, 63); x.rotate(-0.15); x.translate(-8, -63); };
+    const squint = (x, a, b, r) => line(x, [[a - r, b - r], [a + r, b], [a - r, b + r]], 1.4, INK);
+    const xEye = (x, a, b, r = 2) => { line(x, [[a - r, b - r], [a + r, b + r]], 1.1, INK); line(x, [[a + r, b - r], [a - r, b + r]], 1.1, INK); };
+
+    // a fox, or a wolf: heavier, with a blunt muzzle, hackles and a tail that hangs
+    const FOX = { F: '#ee7424', W: '#fff4e0', D: '#3a2028', thick: 1 }, WOLF = { F: '#7c7a86', W: '#d6d0c8', D: '#2a2430', back: '#4c4a58', thick: 1.4, wolf: true };
+    function dog(x, name, { F, W, D, back, thick, wolf }) {
+        const g = gait(name), { walk, bite, wind: crouch, dead, hurt, i, t } = g;
         x.save();
-        if (dead) { x.translate(24, 63); x.rotate(name === 'down' ? Math.PI : -0.9); x.translate(-24, name === 'down' ? -30 : -60); }
-        const bob = walk ? Math.sin(t * 2) * 1.6 : crouch ? 4 : bite ? -4 : [0, 0.5, 0.8, 0.4][i % 4], dx = bite ? 9 : crouch ? -4 : 0;
-        x.translate(dx, 0);
-        const by = 43 + bob, sw = walk ? 7 : 0, foot = k => [Math.cos(t + k) * sw, Math.max(0, Math.sin(t + k)) * (walk ? 6 : 0)];
-        const leg = (hx, k, c) => { let [a, l] = foot(k); if (bite) { a = hx > 24 ? 9 : -8; l = 6; } const e = [hx + a, 62 - l]; limb(x, [[hx, by + 3], [hx + a * 0.3 - 1.4, by + 11], e], [5, 3.4, 2.6], c, LW); limb(x, [lerp([hx, by + 10], e, 0.7), e, [e[0] + 2.6, e[1] + 0.4]], [2.8, 2.8, 2.4], D, 0.6); };
+        if (wolf) { x.translate(24, 63); x.scale(1.08, 1.08); x.translate(-24, -63); }
+        if (dead) topple(x, name, 33); if (hurt) recoil(x);
+        x.translate(bite ? 9 : g.dx, 0);
+        const by = 43 + (crouch ? 4 : bite ? -4 : g.bob);
+        const leg = (hx, k, c) => { let [a, l] = g.foot(k, 7); if (bite) { a = hx > 24 ? 9 : -8; l = 6; } const e = [hx + a, 62 - l]; limb(x, [[hx, by + 3], [hx + a * 0.3 - 1.4, by + 11], e], [5 * thick, 3.4 * thick, 2.6 * thick], c, LW); limb(x, [lerp([hx, by + 10], e, 0.7), e, [e[0] + 2.6, e[1] + 0.4]], [2.8 * thick, 2.8 * thick, 2.4 * thick], wolf ? shade(c, 0.8) : D, 0.6); };
         leg(11, 0.6, shade(F, 0.74)); leg(35, 3.6, shade(F, 0.74));
-        // the brush: as long as the rest of him
         const f = walk ? Math.sin(t) * 3 : [0, 1, 2, 1][i % 4];
-        const T = P(`M9 ${by - 2}Q-4 ${by - 14 - f} -17 ${by - 10 - f}Q-25 ${by - 4 - f} -17 ${by + 2}Q-6 ${by + 9} 9 ${by + 4}Z`); solid(x, T, F, LW, 1.8);
-        solid(x, P(`M-13 ${by - 11 - f}Q-24 ${by - 9 - f} -20.4 ${by - 2}Q-17 ${by + 1} -14 ${by + 2}L-15.4 ${by - 2}L-11.6 ${by - 4}Z`), W, 0.7, 1);
-        solid(x, P(`M6 ${by - 3}Q16 ${by - 10} 30 ${by - 8}Q42 ${by - 9} 42 ${by + 1}Q40 ${by + 9} 30 ${by + 6}Q16 ${by + 10} 8 ${by + 5}Q4 ${by + 1} 6 ${by - 3}Z`), F, LW, 2.2);
-        paint(x, P(`M42 ${by - 1}Q40 ${by + 9} 30 ${by + 5.6}Q34 ${by} 42 ${by - 1}Z`), W, 0.5);
+        if (wolf) {
+            solid(x, P(`M10 ${by - 4}Q-3 ${by - 7} ${-10 - f} ${by + 4}Q${-15 - f} ${by + 13} ${-9 - f} ${by + 17}Q${-3 - f} ${by + 12} 2 ${by + 7}Q6 ${by + 5} 10 ${by + 3}Z`), F, LW, 1.8);
+            paint(x, P(`M${-12.4 - f} ${by + 9}Q${-14 - f} ${by + 14} ${-9 - f} ${by + 17}Q${-5.4 - f} ${by + 14} ${-3 - f} ${by + 11.6}L${-7 - f} ${by + 12}Z`), D, 0.5);
+            const B = P(`M4 ${by - 3}Q14 ${by - 11} 30 ${by - 12}Q46 ${by - 12} 46 ${by + 1}Q42 ${by + 12} 30 ${by + 8}Q16 ${by + 10} 8 ${by + 6}Q2 ${by + 2} 4 ${by - 3}Z`);
+            solid(x, B, F, LW, 2.2); x.save(); x.clip(B); paint(x, P(`M0 ${by - 14}H50V${by - 6}L42 ${by - 3}L36 ${by - 6}L29 ${by - 2}L22 ${by - 5}L14 ${by - 1}L8 ${by - 4}L0 ${by}Z`), back, 0.5); x.restore(); paint(x, P(`M45 ${by + 2}Q41 ${by + 11.6} 30 ${by + 7.6}Q35 ${by + 2} 45 ${by + 2}Z`), W, 0.5);
+            for (let k = 0; k < 6; k++) { const a = 22 + k * 4, h = crouch || bite ? 7 : 3.6; solid(x, P(`M${a - 2.6} ${by - 10}L${a - 3.6} ${by - 11 - h}L${a + 3} ${by - 10.4}Z`), back, 0.6, 0.6); }
+        } else {
+            // the brush: as long as the rest of him
+            solid(x, P(`M9 ${by - 2}Q-4 ${by - 14 - f} -17 ${by - 10 - f}Q-25 ${by - 4 - f} -17 ${by + 2}Q-6 ${by + 9} 9 ${by + 4}Z`), F, LW, 1.8);
+            solid(x, P(`M-13 ${by - 11 - f}Q-24 ${by - 9 - f} -20.4 ${by - 2}Q-17 ${by + 1} -14 ${by + 2}L-15.4 ${by - 2}L-11.6 ${by - 4}Z`), W, 0.7, 1);
+            solid(x, P(`M6 ${by - 3}Q16 ${by - 10} 30 ${by - 8}Q42 ${by - 9} 42 ${by + 1}Q40 ${by + 9} 30 ${by + 6}Q16 ${by + 10} 8 ${by + 5}Q4 ${by + 1} 6 ${by - 3}Z`), F, LW, 2.2);
+            paint(x, P(`M42 ${by - 1}Q40 ${by + 9} 30 ${by + 5.6}Q34 ${by} 42 ${by - 1}Z`), W, 0.5);
+        }
         leg(15, 3.7, F); leg(38, 0.5, F);
-        x.translate(45, by - 9 + (crouch ? 3 : 0)); x.rotate(bite ? -0.12 : crouch ? 0.24 : 0);
-        for (const [a, c] of [[-6, shade(F, 0.8)], [0, F]]) { solid(x, P(`M${a - 4} -6L${a - 3} -17Q${a + 4} -13 ${a + 5} -5Z`), c, 0.8, 1); paint(x, P(`M${a - 2} -7L${a - 1.6} -13Q${a + 2} -10 ${a + 2.6} -6Z`), D, 0.3); }
-        if (bite || crouch) { solid(x, P('M2 4L15 7Q14 11 4 9Z'), W, 0.7, 0.7); paint(x, P('M4 3L16 3L14 7Z'), '#a82030', 0.4); }
-        solid(x, P('M-11 -2Q-9 -9.6 0 -9.4Q8 -8 11 -2.4L20 1Q20 4.4 15 4.6L6 6Q0 10 -7 7Q-11 5 -11 -2Z'), F, LW, 1.8);
-        paint(x, P('M19 2.6Q16 4.4 6 5.8Q0 9.6 -6.6 6.8Q-1 3 6 2.4Z'), W, 0.5);
+        x.translate(wolf ? 47 : 45, by - 9 + (crouch ? 3 : 0)); x.rotate(bite ? -0.12 : crouch ? 0.24 : hurt ? 0.3 : 0);
+        for (const [a, c] of [[-6, shade(F, 0.8)], [0, F]]) {
+            x.save(); x.translate(a, -6); if (hurt || crouch) x.rotate(-0.8);
+            if (wolf) { solid(x, P('M-4.6 1L-2 -8.6Q4 -5 5 1Z'), c, 0.8, 1); paint(x, P('M-2.4 -0.4L-1 -5.4Q2 -3 2.6 0Z'), D, 0.3); }
+            else { solid(x, P('M-4 0L-3 -11Q4 -7 5 1Z'), c, 0.8, 1); paint(x, P('M-2 -1L-1.6 -7Q2 -4 2.6 0Z'), D, 0.3); }
+            x.restore();
+        }
+        if (bite || crouch || hurt) { solid(x, P('M2 4L15 7Q14 11 4 9Z'), W, 0.7, 0.7); paint(x, P('M4 3L16 3L14 7Z'), '#a82030', 0.4); }
+        solid(x, P(wolf ? 'M-13 -1Q-12 -11 0 -11Q7 -10.6 9.4 -5.6L18 -4.6Q21.6 -3.6 21 1.4Q20.4 5.2 15 5.4L6 7Q-1 12.6 -9 8.4Q-13 5 -13 -1Z' : 'M-11 -2Q-9 -9.6 0 -9.4Q8 -8 11 -2.4L20 1Q20 4.4 15 4.6L6 6Q0 10 -7 7Q-11 5 -11 -2Z'), F, LW, 1.8);
+        paint(x, P(wolf ? 'M20.6 2.8Q15 5.2 6 6.6Q-1 12 -8.6 8L-10 3.6L-5 5L-3 1L2 3.4Q12 3.4 20.6 2.8Z' : 'M19 2.6Q16 4.4 6 5.8Q0 9.6 -6.6 6.8Q-1 3 6 2.4Z'), W, 0.5);
         for (const a of [10, 13]) if (bite || crouch) paint(x, P(`M${a} 4.8l0.9 2.8l1 -3Z`), '#fff', 0.3);
-        oval(x, 19.6, 1.2, 1.7, 1.4, D, 0.4);
-        if (dead) { line(x, [[1, -5], [5, -1]], 1, INK); line(x, [[5, -5], [1, -1]], 1, INK); }
+        if (wolf) oval(x, 20, -2.6, 2.3, 1.9, D, 0.4); else oval(x, 19.6, 1.2, 1.7, 1.4, D, 0.4);
+        if (dead) xEye(x, 3, -3);
+        else if (hurt) squint(x, 3.4, -2.8, 2);
         else { glow(x, 3.6, -2.6, 5, 'rgba(255,230,60,0.65)', 'rgba(255,200,0,0)'); paint(x, P('M0.6 -4Q4 -5.4 6.6 -1.6Q3 -0.4 0.6 -4Z'), '#fff06a', 0.6); oval(x, 4, -2.7, 0.6, 1.2, INK, 0); }
         x.restore();
     }
-    // How a beast on four legs is carried in each picture: how far forward, how high, how the feet go.
-    function gait(name) {
-        const i = phase(name), walk = name.startsWith('walk'), bite = name.startsWith('strike'), wind = name.startsWith('wind'), dead = name === 'down' || name === 'fall', t = i / 8 * TAU;
-        return { i, t, walk, bite, wind, dead, bob: walk ? Math.sin(t * 2) * 1.4 : wind ? 3 : bite ? -2 : [0, 0.5, 0.8, 0.4][i % 4], dx: bite ? 8 : wind ? -4 : 0,
-            foot: (k, sw = 6) => [walk ? Math.cos(t + k) * sw : 0, walk ? Math.max(0, Math.sin(t + k)) * 5 : 0] };
-    }
-    const topple = (x, name) => { x.translate(24, 63); x.rotate(name === 'down' ? Math.PI : -0.8); x.translate(-24, name === 'down' ? -30 : -60); };
-    const xEye = (x, a, b, r = 2) => { line(x, [[a - r, b - r], [a + r, b + r]], 1.1, INK); line(x, [[a + r, b - r], [a - r, b + r]], 1.1, INK); };
 
     function vepar(x, name) {
         const g = gait(name), C = '#6a5040', by = 38 + g.bob;
-        x.save(); if (g.dead) topple(x, name); x.translate(g.dx, 0);
-        const leg = (hx, k, c) => { const [a, l] = g.foot(k); limb(x, [[hx, by + 8], [hx + a * 0.4, by + 16], [hx + a, 60 - l]], [8, 5.6, 4], c, LW); solid(x, boxPath(hx + a - 2.6, 59 - l, 6, 3.6, 1), '#2c2024', 0.7, 0.6); };
+        x.save(); if (g.dead) topple(x, name, 17); if (g.hurt) recoil(x); x.translate(g.dx, 0);
+        const leg = (hx, k, c) => { let [a, l] = g.foot(k); if (g.wind && hx === 38) { a = 6; l = 9; } limb(x, [[hx, by + 8], [hx + a * 0.4, by + 16], [hx + a, 60 - l]], [8, 5.6, 4], c, LW); solid(x, boxPath(hx + a - 2.6, 59 - l, 6, 3.6, 1), '#2c2024', 0.7, 0.6); };
         leg(10, 0.4, shade(C, 0.7)); leg(34, 3.4, shade(C, 0.7));
         curve(x, `M-4 ${by - 4}q-9 -2 -7 5t-5 5`, 2.6, INK); curve(x, `M-4 ${by - 4}q-9 -2 -7 5t-5 5`, 1.3, C);
         const b = P(`M-5 ${by - 2}Q-5 ${by - 17} 14 ${by - 19}Q30 ${by - 25} 40 ${by - 12}Q46 ${by + 2} 38 ${by + 11}Q18 ${by + 17} 4 ${by + 11}Q-5 ${by + 7} -5 ${by - 2}Z`);
@@ -660,34 +680,37 @@ const Figures = (() => {
         x.save(); x.clip(b); const R = rng(5); for (let i = 0; i < 60; i++) { const a = R() * 46 - 4, c = by - 20 + R() * 34; line(x, [[a, c], [a - 3, c + 3.4]], 0.7, i % 3 ? 'rgba(30,16,16,0.45)' : 'rgba(240,210,170,0.35)'); } x.restore();
         for (let i = 0; i < 11; i++) { const a = -1 + i * 4, c = by - 13 - Math.sin(i / 10 * 3.1) * 9; solid(x, P(`M${a} ${c + 3}L${a - 3} ${c - 5}L${a + 4} ${c + 1}Z`), '#33262a', 0.6, 0.6); }
         leg(15, 3.6, C); leg(38, 0.3, C);
+        if (g.wind) for (const [a, c, r] of [[72, 18, 5], [79, 14, 3.6], [68, 24, 3.4]]) oval(x, a, by + c, r, r * 0.8, 'rgba(255,255,255,0.8)', 0.7);
         x.translate(42, by - 4 + (g.wind ? 6 : 0)); x.rotate(g.bite ? -0.3 : g.wind ? 0.35 : 0.08);
         for (const [a, k] of [[-5, 0.76], [1, 1]]) solid(x, P(`M${a - 3} -8L${a - 6} -19Q${a + 4} -17 ${a + 6} -7Z`), shade(C, k), 0.8, 1);
         solid(x, P('M-12 -4Q-10 -13 2 -11Q12 -8 22 -1L23 6Q14 9 6 10Q-10 11 -12 -4Z'), shade(C, 1.06), LW, 2.2, 0.28, 0.24);
         solid(x, ovalPath(22.4, 2.6, 2.8, 4.4), '#e8a08c', 0.8, 0.9); for (const q of [1, 4.2]) oval(x, 23, q, 0.8, 1, INK, 0);
         solid(x, P('M13 7Q19 6 18 -5Q23 4 17 10Z'), '#fff8e4', 0.7, 0.7);
-        if (g.dead) xEye(x, 4, -3); else { oval(x, 4, -3, 2, 2, '#ffd84a', 0.7); oval(x, 4.6, -2.8, 0.9, 1.1, INK, 0); line(x, [[0, -7], [8, -4.4]], 1.7, INK); }
+        if (g.dead) xEye(x, 4, -3); else if (g.hurt) squint(x, 4, -3, 2.4); else { oval(x, 4, -3, 2, 2, '#ffd84a', 0.7); oval(x, 4.6, -2.8, 0.9, 1.1, INK, 0); line(x, [[0, -7], [8, -4.4]], 1.7, INK); }
         x.restore();
     }
     // the warty toad of the flooded cellar, as big as a calf
     function gubavica(x, name) {
-        const g = gait(name), C = '#6a9a3c', hop = g.walk ? Math.max(0, Math.sin(g.t)) * 12 : 0, puff = g.wind ? 1.35 : 1, by = 47 - hop + (g.bite ? -3 : 0);
-        x.save(); if (g.dead) topple(x, name); x.translate(g.dx, 0);
+        const g = gait(name), C = '#6a9a3c', hop = g.walk ? Math.max(0, Math.sin(g.t)) * 12 : 0, by = 47 - hop + (g.bite ? -3 : g.wind ? 3 : 0);
+        x.save(); if (g.dead) topple(x, name, 25); if (g.hurt) recoil(x); x.translate(g.dx, 0);
         for (const [s, k] of [[5, 0.7], [0, 1]]) limb(x, [[6 + s, by + 3], [-6 + s, by - 3 + hop * 0.6], [2 + s, 60 - hop * 0.7], [12 + s, 62 - hop * 0.7]], [10, 8, 5, 3.4], shade(C, k), LW);
         const b = P(`M-4 ${by}Q0 ${by - 20} 22 ${by - 22}Q42 ${by - 24} 47 ${by - 8}Q50 ${by + 6} 36 ${by + 13}Q12 ${by + 16} 1 ${by + 11}Q-5 ${by + 7} -4 ${by}Z`);
         solid(x, b, C, LW, 3, 0.28, 0.3);
-        solid(x, P(`M20 ${by + 13}Q24 ${by - 3} 47 ${by - 3}Q${52 * (puff > 1 ? 1.06 : 1)} ${by + 8 * puff} 38 ${by + 13 * puff}Q28 ${by + 16} 20 ${by + 13}Z`), '#e8dc8a', LW, 2);
+        solid(x, P(`M20 ${by + 13}Q24 ${by - 3} 47 ${by - 3}Q52 ${by + 8} 38 ${by + 13}Q28 ${by + 16} 20 ${by + 13}Z`), '#e8dc8a', LW, 2);
         for (const [a, c, r] of [[6, -8, 3], [14, -14, 3.6], [22, -8, 2.6], [12, -2, 2.4], [26, -17, 2.8], [4, 2, 2], [31, -10, 2]]) solid(x, ovalPath(a, by + c, r, r * 0.86), '#8fc04a', 0.7, 0.9);
         for (const [s, k] of [[-6, 0.72], [0, 1]]) limb(x, [[34 + s, by + 5], [37 + s, by + 11 - hop * 0.2], [40 + s, 62 - hop]], [7, 5, 3], shade(C, k), LW);
-        curve(x, `M27 ${by - 5}Q40 ${by + (g.bite ? 6 : 1)} 49 ${by - 6}`, 1.6, INK); if (g.bite) { limb(x, [[45, by - 4], [58, by - 2], [66, by - 7]], [4, 3.4, 5], '#f0607a', 0.7); }
-        for (const [a, k] of [[30, 0.86], [40, 1]]) { solid(x, ovalPath(a, by - 20, 6.4, 6.4), shade(C, k), LW, 1.4); if (g.dead) xEye(x, a + 1, by - 20, 2.6); else { oval(x, a + 1, by - 20.4, 4.4, 4.2, '#ffd84a', 0.8); paint(x, boxPath(a - 1.6, by - 21.4, 5.6, 2, 1), INK, 0); } }
+        // it blows up its throat before it strikes
+        if (g.wind) { solid(x, ovalPath(47, by + 4, 14, 12), '#f4e49a', LW, 2.6, 0.24, 0.45); for (const a of [40, 47, 54]) curve(x, `M${a} ${by - 4}q3 8 0 16`, 0.8, 'rgba(120,100,40,0.5)'); }
+        curve(x, `M27 ${by - 5}Q40 ${by + (g.bite || g.hurt ? 6 : 1)} 49 ${by - 6}`, 1.6, INK); if (g.bite) { limb(x, [[45, by - 4], [58, by - 2], [66, by - 7]], [4, 3.4, 5], '#f0607a', 0.7); }
+        for (const [a, k] of [[30, 0.86], [40, 1]]) { solid(x, ovalPath(a, by - 20, 6.4, 6.4), shade(C, k), LW, 1.4); if (g.dead) xEye(x, a + 1, by - 20, 2.6); else if (g.hurt) squint(x, a + 1, by - 20, 3); else if (g.wind) { oval(x, a + 1, by - 20.4, 5, 5, '#ff9a2c', 0.8); oval(x, a + 2, by - 20, 1.8, 3, INK, 0); } else { oval(x, a + 1, by - 20.4, 4.4, 4.2, '#ffd84a', 0.8); paint(x, boxPath(a - 1.6, by - 21.4, 5.6, 2, 1), INK, 0); } }
         x.restore();
     }
     // moles of the Sands. The king of them wears a bell for a crown.
     function krtica(x, name, king) {
         const g = gait(name), C = king ? '#4a3a5e' : '#54465a', by = 36 + g.bob, sw = g.walk ? Math.sin(g.t) * 5 : 0;
-        x.save(); if (g.dead) topple(x, name); x.translate(g.dx * 0.8, 0);
+        x.save(); if (g.dead) topple(x, name, 7); if (g.hurt) recoil(x); x.translate(g.dx * 0.8, 0);
         const paw = (a, b, far) => { const c = far ? '#d88a84' : '#f6aca0'; for (let i = -2; i <= 2; i++) { const r = (g.bite ? 0.5 : -0.1) + i * 0.32; limb(x, [[a, b], [a + Math.cos(r) * 7, b + Math.sin(r) * 7]], [3.6, 2.4], c, 0.6); solid(x, polyPath([[a + Math.cos(r - 0.16) * 7, b + Math.sin(r - 0.16) * 7], [a + Math.cos(r) * 13, b + Math.sin(r) * 13], [a + Math.cos(r + 0.16) * 7, b + Math.sin(r + 0.16) * 7]]), '#fff4d8', 0.5, 0.3); } solid(x, ovalPath(a, b, 4.8, 4.6), c, 0.8, 1); };
-        const up = g.wind ? -20 : 0, out = g.bite ? 9 : 0;
+        const up = g.wind ? -20 : g.hurt ? -12 : 0, out = g.bite ? 9 : 0;
         limb(x, [[27, by - 2], [35 + out * 0.4, by + up * 0.6], [40 + out - sw, by + 4 + up]], [10, 9, 6], shade(C, 0.72), LW); paw(42 + out - sw, by + 5 + up, true);
         for (const [a, k] of [[12 - sw, 0.74], [28 + sw, 1]]) { limb(x, [[a, by + 16], [a, 59]], [9, 6], shade(C, k), LW); solid(x, P(`M${a - 4} 62.6Q${a - 3} 57 ${a + 3} 57Q${a + 11} 58 ${a + 11} 62.6Z`), k < 1 ? '#d88a84' : '#f6aca0', 0.8, 1); }
         curve(x, `M4 ${by + 16}q-8 4 -11 -3`, 3, INK); curve(x, `M4 ${by + 16}q-8 4 -11 -3`, 1.7, '#f6aca0');
@@ -696,8 +719,8 @@ const Figures = (() => {
         // a snout like a carrot with whiskers, hardly any eyes
         solid(x, P(`M24 ${by - 24}Q38 ${by - 25} 55 ${by - 13 + (g.bite ? 3 : 0)}Q56 ${by - 8} 51 ${by - 8}Q36 ${by - 5} 25 ${by - 9}Z`), shade(C, 1.1), LW, 1.8);
         solid(x, ovalPath(54, by - 11 + (g.bite ? 3 : 0), 4.4, 4), '#f4788a', 0.9, 1); for (const q of [-3, 0, 3]) line(x, [[46, by - 11], [55, by - 3 + q]], 0.5, '#fff');
-        if (g.wind || g.bite) { paint(x, P(`M36 ${by - 8}Q44 ${by - 5} 50 ${by - 8}Q46 ${by + 1} 38 ${by - 2}Z`), '#8a1a24', 0.8); for (const a of [39, 45]) paint(x, P(`M${a} ${by - 7.4}h3.4l-0.4 4h-2.6Z`), '#fff', 0.5); }
-        if (g.dead) xEye(x, 34, by - 18); else { oval(x, 34, by - 18, 1.6, 1.8, king ? '#ffb02c' : '#1c1218', 0.6); oval(x, 34.5, by - 18.6, 0.5, 0.5, '#fff', 0); if (king) line(x, [[29, by - 23], [38, by - 20]], 2, INK); }
+        if (g.wind || g.bite || g.hurt) { paint(x, P(`M36 ${by - 8}Q44 ${by - 5} 50 ${by - 8}Q46 ${by + 1} 38 ${by - 2}Z`), '#8a1a24', 0.8); for (const a of [39, 45]) paint(x, P(`M${a} ${by - 7.4}h3.4l-0.4 4h-2.6Z`), '#fff', 0.5); }
+        if (g.dead) xEye(x, 34, by - 18); else if (g.hurt) squint(x, 34, by - 18, 2.4); else { oval(x, 34, by - 18, 1.6, 1.8, king ? '#ffb02c' : '#1c1218', 0.6); oval(x, 34.5, by - 18.6, 0.5, 0.5, '#fff', 0); if (king) line(x, [[29, by - 23], [38, by - 20]], 2, INK); }
         limb(x, [[14, by - 4], [24 + out * 0.5, by + 6 + up * 0.5], [35 + out + sw, by + 8 + up]], [12, 10, 7], C, LW); paw(38 + out + sw, by + 9 + up);
         if (king) {
             x.save(); x.translate(17, by - 29); x.rotate(-0.22);
@@ -708,20 +731,20 @@ const Figures = (() => {
     }
     function voluharica(x, name) {
         const g = gait(name), C = '#a8784a', by = 53 + g.bob * 0.6;
-        x.save(); if (g.dead) topple(x, name); x.translate(g.dx, 0);
+        x.save(); if (g.dead) topple(x, name, 42); if (g.hurt || g.wind) recoil(x); x.translate(g.dx, 0);
         curve(x, `M8 ${by + 3}q-12 5 -16 -4t-10 -1`, 2.8, INK); curve(x, `M8 ${by + 3}q-12 5 -16 -4t-10 -1`, 1.5, '#e8a8a0');
         for (const [a, k] of [[13, 0], [30, 3]]) { const [d, l] = g.foot(k, 4); limb(x, [[a, by + 5], [a + d, 62 - l]], [4, 2.8], '#e8a8a0', 0.7); }
         solid(x, P(`M6 ${by + 2}Q6 ${by - 11} 20 ${by - 11}Q34 ${by - 12} 38 ${by - 4}L46 ${by + 1}Q44 ${by + 6} 36 ${by + 7}Q14 ${by + 11} 6 ${by + 2}Z`), C, LW, 2.2);
         solid(x, ovalPath(30, by - 10, 4, 4.4), shade(C, 1.15), 0.8, 1); oval(x, 30.4, by - 9.6, 2.2, 2.6, '#f0a8a0', 0);
-        if (g.dead) xEye(x, 38, by - 3, 1.6); else { oval(x, 38, by - 3.4, 1.7, 1.9, '#d8281c', 0.6); oval(x, 38.5, by - 4, 0.5, 0.5, '#fff', 0); }
+        if (g.dead) xEye(x, 38, by - 3, 1.6); else if (g.hurt) squint(x, 38, by - 3.4, 1.8); else { oval(x, 38, by - 3.4, 1.7, 1.9, '#d8281c', 0.6); oval(x, 38.5, by - 4, 0.5, 0.5, '#fff', 0); }
         oval(x, 46, by + 0.6, 1.6, 1.4, '#f0788a', 0.6); for (const q of [-2, 1, 4]) line(x, [[42, by + 2], [48, by + 3 + q]], 0.4, INK);
-        solid(x, boxPath(41, by + 4.6, 2.4, g.bite ? 5 : 3.4, 0.5), '#fff', 0.5, 0.3);
+        solid(x, boxPath(41, by + 4.6, 2.4, g.bite || g.wind ? 6 : 3.4, 0.5), '#fff', 0.5, 0.3);
         x.restore();
     }
-    const BEASTS = { lisica, vuk: (x, n) => lisica(x, n, '#7a7c94', '#dcdce8', '#2c2434'), vepar, gubavica, krtica, krtolin: (x, n) => krtica(x, n, true), voluharica };
+    const BEASTS = { lisica: (x, n) => dog(x, n, FOX), vuk: (x, n) => dog(x, n, WOLF), vepar, gubavica, krtica, krtolin: (x, n) => krtica(x, n, true), voluharica };
 
     // The frame every picture is painted in, in figure units: the soles are at (AX, AY) of it.
-    const FW = 116, FH = 104, AX = 58, AY = 98.5;
+    const FW = 116, FH = 122, AX = 58, AY = 98.5;
     function draw(x, who, name, weapon) {
         x.save(); x.translate(AX - 24, AY - 63.5);
         if (BEASTS[who]) BEASTS[who](x, name); else person(x, who, name, weapon);

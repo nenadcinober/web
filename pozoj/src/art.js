@@ -26,9 +26,9 @@ const Art = (() => {
     }
     const POZOJ_PX = Math.min(RES, 1.5);
     // paints the next picture of a pozoj that is still missing; false when there is none
-    function pozojFrame(scene, who) {
-        const size = FOES[who].size, name = Pozoj.NAMES.find(n => !scene.textures.exists(`poz_${who}_${n}`)); if (!name) return false;
-        const [c, x] = canvas(Pozoj.FW * size, Pozoj.FH * size, POZOJ_PX); x.scale(size, size); Pozoj.draw(x, who, name); register(scene, `poz_${who}_${name}`, c);
+    function pozojFrame(scene, who, look = who) {
+        const size = FOES[who].size, name = Pozoj.NAMES.find(n => !scene.textures.exists(`poz_${look}_${n}`)); if (!name) return false;
+        const [c, x] = canvas(Pozoj.FW * size, Pozoj.FH * size, POZOJ_PX); x.scale(size, size); Pozoj.draw(x, look, name); register(scene, `poz_${look}_${name}`, c);
         return true;
     }
     function pozoj(scene, who) {
@@ -99,7 +99,7 @@ const Art = (() => {
         for (let i = 0; i < 260; i++) { const a = R() * W2, b = 800 + R() * 160; line(x, [[a, b], [a + R() * 6 - 3, b - 10]], 1.8, R() < 0.5 ? '#74c050' : '#2c6634'); }
         tree('poplar', 1130, 800, 1.3); tree('poplar', 1190, 810, 1.1); tree('church', 940, 832, 1.15); tree('house2', 1150, 852, 1.05); tree('willow', 70, 830, 1.5); tree('apple', 690, 836, 1.1);
         for (let i = 0; i < 60; i++) { const a = R() * W2, b = 880 + R() * 70; flower(x, a, b, 5 + R() * 4, ['#e8483a', '#fff6e4', '#f6d23c', '#b87ae0', '#5a8ae8'][i % 5], '#f0a020'); }
-        x.save(); x.translate(610, 70); x.scale(1.4, 1.4); Pozoj.draw(x, 'old', 'fly1'); x.restore();
+        x.save(); x.translate(560, 36); x.scale(1.4, 1.4); Pozoj.draw(x, 'old', 'fly1'); x.restore();
         x.save(); x.translate(330, 930); x.scale(3.1, 3.1); x.translate(-Figures.AX, -Figures.AY); Figures.draw(x, 'dudek', 'shout', 'fork'); x.translate(Figures.AX - 24 + 9, Figures.AY - 63.5 + 11); x.rotate(0.4); Things.bell(x, 17, true); x.restore();
         return c.toDataURL('image/jpeg', 0.9);
     }

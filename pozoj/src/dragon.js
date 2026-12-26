@@ -3,11 +3,13 @@
 // the side, looking right, one picture at a time; the soles are at (AX, AY).
 const Pozoj = (() => {
     const { INK, rng, shade, grad, glow, P, polyPath, ovalPath, paint, solid, oval, line, curve, limb, leaf, mix } = Brush;
-    const FW = 460, FH = 360, AX = 210, AY = 322;
+    const FW = 500, FH = 384, AX = 246, AY = 346;
 
     const LOOKS = {
         young: { skin: '#4aa88a', belly: '#f2e2a0', comb: '#e8503a', wing: ['#2f6ab0', '#5aa0e0', '#cfeaf6'], horn: '#f4e8c8', eye: '#ffd84a', breath: ['#eafcff', '#9adcf4'], scale: 'rgba(12,70,70,0.5)' },
         old: { skin: '#9a2c34', belly: '#f0b050', comb: '#ffb02c', wing: ['#3a1c3c', '#7a2440', '#e8742c'], horn: '#3a2430', eye: '#fff06a', breath: ['#fff2a8', '#ff7a1c'], scale: 'rgba(60,6,24,0.5)', bells: true },
+        // the old one when he is fully awake: embers show between his scales and his feathers burn
+        rage: { skin: '#c42a1a', belly: '#ffd84a', comb: '#ffe45a', wing: ['#5c1024', '#e8481a', '#ffca3a'], horn: '#3a1a1c', eye: '#ffffff', scale: 'rgba(255,214,80,0.95)', bells: true, burns: true },
     };
     const NAMES = ['fly0', 'fly1', 'fly2', 'fly3', 'fly4', 'fly5', 'step0', 'step1', 'step2', 'step3', 'breath', 'bite', 'down'];
 
@@ -92,7 +94,7 @@ const Pozoj = (() => {
         const R = rng(8);
         for (let k = 10; k < S.length - 2; k++) { const [a, b, c] = S[k]; for (let j = 0; j < 2; j++) { const q = R() * 0.44 - 0.4; curve(x, `M${a - 4} ${b + q * c}q4 6 9 0`, 1.4, L.scale); } }
         // a crest of feathers down the back and a tuft at the tip of the tail
-        for (let k = 6; k < S.length - 3; k += 3) { const [a, b, c] = S[k], n = S[k + 1], r = Math.atan2(n[1] - b, n[0] - a); leaf(x, a + Math.sin(r) * c * 0.46, b - Math.cos(r) * c * 0.46, 12 + c * 0.3, 5 + c * 0.05, r - 2.3, k % 2 ? L.comb : L.wing[1], 1.5); }
+        for (let k = 6; k < S.length - 3; k += 3) { const [a, b, c] = S[k], n = S[k + 1], r = Math.atan2(n[1] - b, n[0] - a); if (L.burns) glow(x, a + Math.sin(r) * c * 0.5, b - Math.cos(r) * c * 0.5, 15 + c * 0.3, 'rgba(255,170,40,0.7)', 'rgba(255,90,10,0)'); leaf(x, a + Math.sin(r) * c * 0.46, b - Math.cos(r) * c * 0.46, 12 + c * 0.3, 5 + c * 0.05, r - 2.3, k % 2 ? L.comb : L.wing[1], 1.5); }
         for (const [r, l, c] of [[3.6, 44, 0], [3.0, 50, 1], [2.5, 40, 2]]) leaf(x, S[0][0] + 6, S[0][1], l, 11, r + (fly ? w * 0.2 : 0), L.wing[c], 1.7);
         if (L.bells && !dead) for (const [t, s] of [[0.12, 0.9], [0.22, 1.15], [0.32, 1.4]]) { const q = at(t); line(x, [[q[0], q[1]], [q[0], q[1] + q[2] * 0.5 + 8]], 2.4, INK); bell(x, q[0], q[1] + q[2] * 0.5 + 16, s, (fly ? w : sway) * 0.35); }
         if (dead) { leg(x, L, 14, -34, 6, -62, 30, -78, 1); wing(x, L, 0, -44, -0.7, 0.9, false); }

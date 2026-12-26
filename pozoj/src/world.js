@@ -86,6 +86,12 @@ World.genCountry = function () {
     carve([[24, 52], [24, 60], [21, 67], [18, 72], [17, 79]]);              // up Kalnik
     carve([[23, 62], [33, 68], [39, 76], [45, 79]]); carve([[52, 79], [62, 76], [73, 67]]);
 
+    // the bridges run north to south and begin and end square: a row that is partly on the bank is all road
+    for (const row of d) {
+        for (let x = 1; x < w; x++) if (row[x] === TL.BRIDGE && row[x - 1] === TL.DIRT) row[x] = TL.DIRT;
+        for (let x = w - 2; x >= 0; x--) if (row[x] === TL.BRIDGE && row[x + 1] === TL.DIRT) row[x] = TL.DIRT;
+    }
+
     // Koprivnica: a brick wall, two gates and a cobbled square
     const T = { x0: 55, y0: 39, x1: 87, y1: 63 };
     for (let y = T.y0; y <= T.y1; y++) for (let x = T.x0; x <= T.x1; x++) {
