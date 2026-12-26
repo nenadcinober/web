@@ -4,16 +4,28 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
 <title>Commando: Marko</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Nunito:wght@800&display=swap" rel="stylesheet">
 <style>
-  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  html, body { margin: 0; height: 100%; background: #140d10; overflow: hidden; }
   #game { width: 100vw; height: 100vh; }
+  #loading { position: fixed; inset: 0; display: grid; place-items: center; color: #b9ab8e; font: 20px Nunito, sans-serif; }
 </style>
 </head>
 <body>
 <div id="game"></div>
+<div id="loading">Učitavanje…</div>
 <script src="https://cdn.jsdelivr.net/npm/phaser@3.80.1/dist/phaser.min.js"></script>
 <script src="../leaderboard.js"></script>
-<script src="game.js"></script>
+<script src="brushes.js?v=2"></script>
+<script src="figures.js?v=2"></script>
+<script src="things.js?v=2"></script>
+<script src="ground.js?v=2"></script>
+<script src="places.js?v=2"></script>
+<script src="ui.js?v=2"></script>
+<script src="view.js?v=2"></script>
+<script src="game.js?v=2"></script>
 <script>Leaderboard.button('commando', 'Commando — najbolji');</script>
 </body>
 </html>

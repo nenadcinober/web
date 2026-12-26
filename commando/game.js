@@ -1,44 +1,45 @@
 'use strict';
 
 // Commando: Marko — top-down run-and-gun through three missions of the Croatian War of
-// Independence. Everything is drawn into textures at boot; there are no asset files.
+// Independence. This file holds the rules and the pages. The sprites it moves cannot be seen: their
+// textures are empty frames of the size the rules count with, and view.js shows the painted pictures.
 
-const W = 1024, H = 768;
 const FORT_Y = 230;            // centre line of the fortress wall at the top of every level
-const FONT = '"Courier New", Courier, monospace';
 const rnd = (a, b) => a + Math.random() * (b - a);
 const ri = (a, b) => Phaser.Math.Between(a, b);
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+
+// The size of everything that can be hit. The sprites that move get an empty texture of that size.
+const SIZE = {
+  marko: [40, 40], enemy: [40, 40], civil: [30, 30], bunker: [64, 64], mg: [40, 12], tank: [52, 76], turret: [60, 30], gate: [120, 60], barrel: [26, 26],
+  bullet: [12, 4], ebullet: [8, 8], shell: [14, 14], medkit: [24, 24], nadebox: [28, 22], rapid: [24, 24], spread: [24, 24],
+};
+const empty = key => 'box-' + key;
+const FORT_GAP = 130, FORT_THICK = 70;   // the opening for the gate, and how thick the wall is
 
 const LEVELS = [
   {
     name: 'MISIJA 1: VUKOVAR', short: 'VUKOVAR 1991.', when: 'jesen 1991.',
     brief: ['Grad je pod opsadom. Probij se kroz porušene ulice,',
             'spasi civile i uništi neprijateljsko uporište na kraju grada.'],
-    ground: 'g1', buildTex: 'brick', obstacles: ['building', 'building', 'sandbag', 'car', 'sandbag'],
+    obstacles: ['building', 'building', 'sandbag', 'car', 'sandbag'],
     length: 6400, bunker: 0.22, tank: 0.06, spawnEvery: 2600, enemyFire: 1900, turrets: 2, gateHp: 50,
   },
   {
     name: 'MISIJA 2: MASLENICA', short: 'MASLENICA 1993.', when: 'siječanj 1993.',
     brief: ['Kamenjar iznad Masleničkog mosta. Očisti uporišta',
             'i otvori put koji spaja sjever i jug Hrvatske.'],
-    ground: 'g2', buildTex: 'stone', obstacles: ['stonewall', 'rock', 'rock', 'bush', 'sandbag'],
+    obstacles: ['stonewall', 'rock', 'rock', 'bush', 'sandbag'],
     length: 7200, bunker: 0.26, tank: 0.12, spawnEvery: 2200, enemyFire: 1650, turrets: 3, gateHp: 70,
   },
   {
     name: 'MISIJA 3: OLUJA — KNIN', short: 'KNIN 1995.', when: 'kolovoz 1995.',
     brief: ['Počela je Operacija Oluja. Probij liniju obrane',
             'i stigni do kninske tvrđave. Zastava čeka!'],
-    ground: 'g3', buildTex: 'plaster', obstacles: ['tree', 'tree', 'building', 'sandbag', 'car'],
+    obstacles: ['tree', 'tree', 'building', 'sandbag', 'car'],
     length: 8000, bunker: 0.28, tank: 0.18, spawnEvery: 1900, enemyFire: 1450, turrets: 4, gateHp: 90,
   },
 ];
-
-const txt = (scene, x, y, s, size, color = '#ffffff', extra = {}) =>
-  scene.add.text(x, y, s, {
-    fontFamily: FONT, fontSize: size + 'px', fontStyle: 'bold', color,
-    stroke: '#000000', strokeThickness: Math.max(3, Math.round(size / 6)), align: 'center', ...extra,
-  });
 
 // ---------------------------------------------------------------- sound
 
@@ -90,245 +91,35 @@ const Sfx = {
   lose() { [392, 330, 262, 196].forEach((f, i) => this.tone(f, 0.3, 'triangle', 0.18, 0, i * 0.25)); },
 };
 
-// ---------------------------------------------------------------- art
-
-// Croatian flag with a simplified chequered coat of arms, drawn with its top-left at (x, y).
-function drawFlag(g, x, y, w, h) {
-  g.fillStyle(0xd52b1e); g.fillRect(x, y, w, h / 3);
-  g.fillStyle(0xffffff); g.fillRect(x, y + h / 3, w, h / 3);
-  g.fillStyle(0x171796); g.fillRect(x, y + 2 * h / 3, w, h / 3);
-  const s = h * 0.085, sx = x + w / 2 - 2.5 * s, sy = y + h / 2 - 2.2 * s;
-  const crown = [0x5aa0e0, 0x1d3f8f, 0x5aa0e0, 0x1d3f8f, 0x5aa0e0];
-  crown.forEach((c, i) => { g.fillStyle(c); g.fillRect(sx + i * s, sy - s, s, s * 0.9); });
-  for (let r = 0; r < 5; r++) for (let c = 0; c < 5; c++) {
-    g.fillStyle((r + c) % 2 ? 0xffffff : 0xd52b1e);
-    g.fillRect(sx + c * s, sy + r * s, s, s);
-  }
-  g.fillStyle(0xd52b1e); g.fillTriangle(sx, sy + 5 * s, sx + 5 * s, sy + 5 * s, sx + 2.5 * s, sy + 6.2 * s);
-  g.lineStyle(1.5, 0xd52b1e); g.strokeRect(sx, sy, 5 * s, 5 * s);
-}
-
-function makeTextures(s) {
-  const T = (key, w, h, draw) => {
-    const g = s.make.graphics({ add: false });
-    draw(g); g.generateTexture(key, w, h); g.destroy();
-  };
-
-  // Soldiers are drawn top-down facing right, so sprite.rotation is the aim angle.
-  const soldier = (body, dark, light, helmet, helmetHi, patch) => g => {
-    g.fillStyle(0x000000, 0.25); g.fillEllipse(21, 22, 30, 34);
-    g.fillStyle(dark); g.fillRoundedRect(5, 11, 9, 18, 3);
-    g.fillStyle(body); g.fillEllipse(18, 20, 22, 32);
-    g.fillStyle(dark); g.fillCircle(13, 12, 3); g.fillCircle(21, 28, 3); g.fillCircle(11, 25, 2);
-    g.fillStyle(light); g.fillCircle(20, 11, 2); g.fillCircle(15, 21, 2);
-    g.fillStyle(body); g.fillEllipse(26, 14, 13, 7); g.fillEllipse(25, 26, 12, 7);
-    g.fillStyle(0x5a3a1e); g.fillRect(17, 18, 7, 4);
-    g.fillStyle(0x1b1b1b); g.fillRect(23, 18, 17, 4); g.fillRect(27, 22, 3, 4);
-    g.fillStyle(0xd9a77c); g.fillCircle(31, 17, 2.5); g.fillCircle(25, 23, 2.5);
-    g.lineStyle(2, 0x111111, 0.9); g.strokeEllipse(18, 20, 22, 32);
-    g.fillStyle(helmet); g.fillCircle(19, 20, 8.5);
-    g.lineStyle(1.5, 0x111111, 0.9); g.strokeCircle(19, 20, 8.5);
-    g.fillStyle(helmetHi); g.fillCircle(17.5, 18.5, 5.5);
-    if (patch) for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
-      g.fillStyle((r + c) % 2 ? 0xffffff : 0xd52b1e); g.fillRect(13 + c * 2, 5 + r * 2, 2, 2);
-    }
-  };
-  T('marko', 40, 40, soldier(0x3f6b3a, 0x284a26, 0x86a85a, 0x243a20, 0x3f6a38, true));
-  T('enemy', 40, 40, soldier(0x7a7466, 0x55514a, 0x948e7e, 0x3c3c38, 0x55554f, false));
-
-  T('civil', 30, 30, g => {
-    g.fillStyle(0x000000, 0.25); g.fillEllipse(16, 17, 26, 24);
-    g.fillStyle(0x3b6fb5); g.fillEllipse(15, 17, 22, 18);
-    g.fillStyle(0x2a4f85); g.fillRect(6, 21, 18, 5);
-    g.fillStyle(0xe0b48a); g.fillCircle(15, 11, 6);
-    g.fillStyle(0x4a3020); g.fillEllipse(15, 8, 12, 7);
-  });
-
-  T('bunker', 64, 64, g => {
-    g.fillStyle(0x000000, 0.3); g.fillRoundedRect(6, 8, 58, 56, 10);
-    g.fillStyle(0xb8a47a); g.fillRoundedRect(2, 2, 58, 58, 12);
-    g.lineStyle(2, 0x8a7752); for (let i = 10; i < 58; i += 12) { g.lineBetween(i, 3, i, 9); g.lineBetween(i, 53, i, 59); g.lineBetween(3, i, 9, i); g.lineBetween(53, i, 59, i); }
-    g.fillStyle(0x8a8a84); g.fillRoundedRect(9, 9, 44, 44, 8);
-    g.fillStyle(0x6d6d66); g.fillRoundedRect(15, 15, 32, 32, 6);
-    g.lineStyle(2, 0x55554f); g.strokeRoundedRect(9, 9, 44, 44, 8);
-  });
-  T('mg', 40, 12, g => {
-    g.fillStyle(0x2a2a2a); g.fillCircle(8, 6, 6); g.fillRect(8, 4, 32, 4);
-    g.fillStyle(0x444444); g.fillCircle(7, 5, 3);
-  });
-
-  // Tank hull faces down (it only drives south); the turret faces right and rotates.
-  T('tank', 52, 76, g => {
-    g.fillStyle(0x000000, 0.3); g.fillRect(4, 6, 50, 72);
-    g.fillStyle(0x222222); g.fillRect(0, 0, 13, 76); g.fillRect(39, 0, 13, 76);
-    g.fillStyle(0x3a3a3a); for (let y = 2; y < 74; y += 6) { g.fillRect(1, y, 11, 3); g.fillRect(40, y, 11, 3); }
-    g.fillStyle(0x5b6146); g.fillRect(9, 6, 34, 64);
-    g.fillStyle(0x6c7354); g.fillRect(11, 58, 30, 10);
-    g.fillStyle(0x474c37); g.fillRect(13, 8, 26, 8);
-    g.lineStyle(1, 0x3a3f2c); for (let x = 15; x < 38; x += 4) g.lineBetween(x, 9, x, 15);
-  });
-  T('turret', 60, 30, g => {
-    g.fillStyle(0x2d3024); g.fillRect(22, 12, 38, 6);
-    g.fillStyle(0x4a503a); g.fillCircle(15, 15, 14);
-    g.fillStyle(0x5c6348); g.fillCircle(13, 13, 7);
-    g.fillStyle(0x2d3024); g.fillRect(55, 11, 5, 8);
-  });
-  T('gate', 120, 60, g => {
-    g.fillStyle(0x6b4a2b); g.fillRect(0, 0, 120, 60);
-    g.lineStyle(2, 0x4a321c); for (let x = 12; x < 120; x += 12) g.lineBetween(x, 0, x, 60);
-    g.fillStyle(0x3b3b3b); g.fillRect(0, 10, 120, 6); g.fillRect(0, 44, 120, 6);
-    g.fillStyle(0x999999); for (let x = 6; x < 120; x += 12) { g.fillCircle(x, 13, 1.5); g.fillCircle(x, 47, 1.5); }
-    g.lineStyle(3, 0x2a1c10); g.strokeRect(1, 1, 118, 58);
-  });
-
-  T('fortwall', 64, 64, g => {
-    g.fillStyle(0x8f8574); g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 14; i++) { g.fillStyle(pick([0x9c9282, 0x82796a])); g.fillRect(ri(0, 60), ri(0, 60), ri(2, 5), ri(2, 4)); }
-    g.lineStyle(2, 0x6a6152);
-    for (let r = 0; r < 4; r++) {
-      const y = r * 16; g.lineBetween(0, y, 64, y);
-      for (let x = (r % 2) * 16; x <= 64; x += 32) g.lineBetween(x, y, x, y + 16);
-    }
-  });
-  T('brick', 64, 64, g => {
-    g.fillStyle(0x8a4b38); g.fillRect(0, 0, 64, 64);
-    g.lineStyle(2, 0x5e3326);
-    for (let r = 0; r < 8; r++) {
-      const y = r * 8; g.lineBetween(0, y, 64, y);
-      for (let x = (r % 2) * 8; x <= 64; x += 16) g.lineBetween(x, y, x, y + 8);
-    }
-    for (let i = 0; i < 4; i++) { g.fillStyle(0x3d2a22, 0.7); g.fillCircle(ri(4, 60), ri(4, 60), ri(3, 7)); }
-  });
-  T('plaster', 64, 64, g => {
-    g.fillStyle(0xcfc3a5); g.fillRect(0, 0, 64, 64);
-    for (let i = 0; i < 60; i++) { g.fillStyle(pick([0xbdb093, 0xddd3b8, 0xc6b998])); g.fillRect(ri(0, 62), ri(0, 62), 2, 2); }
-    g.lineStyle(1, 0x9a8f74); g.lineBetween(10, 5, 18, 20); g.lineBetween(18, 20, 14, 30); g.lineBetween(44, 40, 55, 52);
-    g.fillStyle(0x7a3b2a, 0.5); g.fillRect(0, 0, 64, 4);
-  });
-  T('stone', 64, 22, g => {
-    g.fillStyle(0x7d796c); g.fillRect(0, 0, 64, 22);
-    for (let i = 0; i < 12; i++) { g.fillStyle(pick([0xa7a394, 0x9a9686, 0xb5b1a2])); g.fillEllipse(ri(4, 60), ri(4, 18), ri(10, 16), ri(7, 10)); }
-  });
-  T('sandbag', 32, 24, g => {
-    g.fillStyle(0x8a7752); g.fillRoundedRect(1, 1, 30, 10, 4); g.fillRoundedRect(-15, 13, 30, 10, 4); g.fillRoundedRect(17, 13, 30, 10, 4);
-    g.fillStyle(0xbfa97c); g.fillRoundedRect(2, 2, 28, 7, 3); g.fillRoundedRect(-14, 14, 28, 7, 3); g.fillRoundedRect(18, 14, 28, 7, 3);
-  });
-  T('tree', 56, 56, g => {
-    g.fillStyle(0x000000, 0.3); g.fillEllipse(31, 32, 50, 46);
-    g.fillStyle(0x2f5e22); g.fillCircle(28, 28, 24);
-    g.fillStyle(0x3d7530); g.fillCircle(22, 22, 12); g.fillCircle(35, 27, 11); g.fillCircle(26, 36, 10);
-    g.fillStyle(0x4f8a3c); g.fillCircle(20, 19, 5); g.fillCircle(33, 22, 4);
-  });
-  T('bush', 40, 40, g => {
-    g.fillStyle(0x000000, 0.25); g.fillEllipse(22, 23, 36, 32);
-    g.fillStyle(0x5d6b2c); g.fillCircle(20, 20, 17);
-    g.fillStyle(0x76853a); g.fillCircle(15, 16, 8); g.fillCircle(26, 22, 7);
-  });
-  T('rock', 48, 48, g => {
-    g.fillStyle(0x000000, 0.25); g.fillEllipse(27, 28, 44, 40);
-    g.fillStyle(0x7f7d75); g.fillPoints([{ x: 6, y: 20 }, { x: 16, y: 5 }, { x: 34, y: 4 }, { x: 44, y: 18 }, { x: 40, y: 40 }, { x: 18, y: 44 }, { x: 5, y: 34 }], true);
-    g.fillStyle(0x9d9b92); g.fillPoints([{ x: 14, y: 12 }, { x: 30, y: 8 }, { x: 36, y: 18 }, { x: 22, y: 24 }], true);
-  });
-  T('car', 80, 40, g => {
-    g.fillStyle(0x000000, 0.3); g.fillRoundedRect(5, 7, 76, 32, 8);
-    g.fillStyle(0x2e2a27); g.fillRoundedRect(2, 4, 76, 32, 8);
-    g.fillStyle(0x5b3a24); g.fillRoundedRect(6, 8, 18, 24, 4);
-    g.fillStyle(0x161413); g.fillRect(28, 8, 10, 24); g.fillRect(56, 8, 8, 24);
-    g.fillStyle(0x433c36); g.fillRect(38, 8, 18, 24);
-    g.fillStyle(0x7a4a2a); g.fillCircle(70, 12, 3); g.fillCircle(46, 30, 4); g.fillCircle(14, 26, 3);
-  });
-  T('barrel', 26, 26, g => {
-    g.fillStyle(0x000000, 0.3); g.fillCircle(15, 15, 12);
-    g.fillStyle(0x7a1f15); g.fillCircle(13, 13, 12);
-    g.fillStyle(0xb33a2a); g.fillCircle(13, 13, 10);
-    g.lineStyle(2, 0x7a1f15); g.strokeCircle(13, 13, 6);
-    g.fillStyle(0xe8c04a); g.fillCircle(9, 9, 2);
-  });
-  T('crater', 64, 64, g => {
-    g.fillStyle(0x000000, 0.22); g.fillEllipse(32, 32, 62, 54);
-    g.fillStyle(0x000000, 0.25); g.fillEllipse(32, 33, 40, 34);
-    g.fillStyle(0x000000, 0.2); g.fillEllipse(33, 34, 20, 16);
-  });
-  T('debris', 40, 40, g => {
-    for (let i = 0; i < 9; i++) { g.fillStyle(pick([0x5a5550, 0x6e6860, 0x7a4a38, 0x44403b])); g.fillRect(ri(2, 32), ri(2, 32), ri(3, 9), ri(3, 7)); }
-  });
-
-  T('bullet', 12, 4, g => { g.fillStyle(0xfff2a0); g.fillRect(0, 0, 12, 4); g.fillStyle(0xffffff); g.fillRect(6, 1, 6, 2); });
-  T('ebullet', 8, 8, g => { g.fillStyle(0xff6a1a); g.fillCircle(4, 4, 4); g.fillStyle(0xffe08a); g.fillCircle(4, 4, 2); });
-  T('shell', 14, 14, g => { g.fillStyle(0xff8a2a); g.fillCircle(7, 7, 7); g.fillStyle(0x332b20); g.fillCircle(7, 7, 4.5); });
-  T('grenade', 12, 12, g => {
-    g.fillStyle(0x2f3b1a); g.fillCircle(6, 6, 5.5);
-    g.fillStyle(0x56692f); g.fillCircle(4.5, 4.5, 2);
-    g.fillStyle(0x888888); g.fillRect(5, 0, 3, 3);
-  });
-  T('spark', 8, 8, g => { g.fillStyle(0xffffff); g.fillCircle(4, 4, 4); });
-  T('smoke', 32, 32, g => { g.fillStyle(0xffffff, 0.6); g.fillCircle(16, 16, 15); });
-
-  T('medkit', 24, 24, g => {
-    g.fillStyle(0xffffff); g.fillRoundedRect(0, 0, 24, 24, 4);
-    g.fillStyle(0xd52b1e); g.fillRect(9, 4, 6, 16); g.fillRect(4, 9, 16, 6);
-    g.lineStyle(2, 0x999999); g.strokeRoundedRect(1, 1, 22, 22, 4);
-  });
-  T('nadebox', 28, 22, g => {
-    g.fillStyle(0x4b5a2a); g.fillRect(0, 0, 28, 22);
-    g.lineStyle(2, 0x2f3b1a); g.strokeRect(1, 1, 26, 20);
-    g.fillStyle(0x222222); [7, 14, 21].forEach(x => g.fillCircle(x, 11, 3.5));
-  });
-  T('rapid', 24, 24, g => {
-    g.fillStyle(0x2b6cb0); g.fillRoundedRect(0, 0, 24, 24, 4);
-    g.fillStyle(0xffe28a); g.fillTriangle(5, 12, 12, 4, 19, 12); g.fillTriangle(5, 20, 12, 12, 19, 20);
-  });
-  T('spread', 24, 24, g => {
-    g.fillStyle(0xd9741e); g.fillRoundedRect(0, 0, 24, 24, 4);
-    g.lineStyle(3, 0xffffff); g.lineBetween(12, 20, 12, 4); g.lineBetween(12, 20, 4, 7); g.lineBetween(12, 20, 20, 7);
-  });
-
-  const ground = (key, base, specks, extra) => T(key, 256, 256, g => {
-    g.fillStyle(base); g.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 700; i++) { g.fillStyle(pick(specks), rnd(0.5, 1)); g.fillRect(ri(0, 254), ri(0, 254), ri(1, 4), ri(1, 4)); }
-    extra(g);
-  });
-  ground('g1', 0x6b655b, [0x5c564d, 0x7a7468, 0x625c52, 0x847d70, 0x575048], g => {
-    g.lineStyle(1, 0x4a453d, 0.8);
-    for (let i = 0; i < 6; i++) {
-      let x = ri(20, 236), y = ri(20, 236);
-      for (let j = 0; j < 5; j++) { const nx = x + ri(-20, 20), ny = y + ri(-20, 20); g.lineBetween(x, y, nx, ny); x = nx; y = ny; }
-    }
-  });
-  ground('g2', 0xa59c84, [0x958c74, 0xb3aa92, 0x8a8a6a, 0x9c9f6f, 0xbcb59e], g => {
-    for (let i = 0; i < 18; i++) { g.fillStyle(pick([0x8e8a7e, 0xc4c0b3, 0x7d7a70])); g.fillEllipse(ri(8, 248), ri(8, 248), ri(4, 12), ri(3, 8)); }
-    for (let i = 0; i < 25; i++) { g.fillStyle(0x7f8545); g.fillCircle(ri(4, 252), ri(4, 252), ri(2, 4)); }
-  });
-  ground('g3', 0x7a8c3c, [0x6a7c32, 0x8a9c48, 0x718436, 0x93a352, 0x667530], g => {
-    for (let i = 0; i < 6; i++) { g.fillStyle(0x8a7a50, 0.5); g.fillEllipse(ri(30, 226), ri(30, 226), ri(20, 50), ri(12, 30)); }
-  });
-}
-
 // ---------------------------------------------------------------- scenes
 
 class BootScene extends Phaser.Scene {
   constructor() { super('boot'); }
-  create() { makeTextures(this); this.scene.start('menu'); }
+  create() {
+    for (const [k, [w, h]] of Object.entries(SIZE)) this.textures.createCanvas(empty(k), w, h);
+    Figures.bake(this); Things.bake(this); View.bake(this); Ui.bakePages(this);
+    document.getElementById('loading')?.remove();
+    this.scene.start('menu');
+  }
 }
 
 class MenuScene extends Phaser.Scene {
   constructor() { super('menu'); }
   create() {
-    this.add.tileSprite(0, 0, W, H, 'g3').setOrigin(0).setTint(0x777777);
-    this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.45);
-    drawFlag(this.add.graphics(), W / 2 - 90, 70, 180, 90);
-    txt(this, W / 2, 230, 'COMMANDO', 90, '#ffe28a', { strokeThickness: 10 }).setOrigin(0.5);
-    txt(this, W / 2, 300, 'MARKO  ·  Domovinski rat 1991. – 1995.', 26, '#ffffff').setOrigin(0.5);
-    const m = this.add.image(W / 2, 400, 'marko').setScale(3).setAngle(-90);
-    this.tweens.add({ targets: m, y: 392, duration: 600, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-    txt(this, W / 2, 545, [
-      'Kretanje ............ WASD / strelice',
-      'Pucanje ............. SPACE / J  ili lijevi klik (miš nišani)',
-      'Bomba ............... G / K  ili desni klik',
-      'Pauza / zvuk ........ P / M',
-    ].join('\n'), 19, '#dddddd', { align: 'left', lineSpacing: 8 }).setOrigin(0.5);
-    const go = txt(this, W / 2, 690, 'ENTER ili klik — kreni u akciju', 28, '#ffe28a').setOrigin(0.5);
-    this.tweens.add({ targets: go, alpha: 0.2, duration: 500, yoyo: true, repeat: -1 });
+    setupCamera(this);
+    Ui.place(this, 0);
+    Ui.embers(this, 420, 760);
+    Ui.vignette(this);
+    pic(this, 26, 26, 'title').setOrigin(0);
+    Ui.board(this, 312, 204, 520, 56);
+    body(this, 309, 201, 'MARKO  ·  Domovinski rat 1991. – 1995.', 22).setOrigin(0.5);
+    pic(this, 160, 712, 'marko-big').setOrigin(0.44, 0.9);
+    Ui.board(this, 492, 500, 400, 240);
+    [['Kretanje', 'WASD / strelice'], ['Pucanje', 'SPACE / J ili lijevi klik'], ['', '(miš nišani)'], ['Bomba', 'G / K ili desni klik'], ['Pauza / zvuk', 'P / M']].forEach(([a, b], i) => {
+      body(this, 326, 424 + i * 35, a, 18, '#e9c77c').setOrigin(0, 0.5); body(this, 448, 424 + i * 35, b, 18).setOrigin(0, 0.5);
+    });
+    [[846, 712, 'candle', 1.1], [892, 734, 'candle2', 1.2], [806, 738, 'candle2', 1]].forEach(l => Ui.lantern(this, ...l));
+    Ui.pulse(this, txt(this, 492, 690, 'ENTER ili klik — kreni u akciju', 24, '#e9c77c').setOrigin(0.5));
 
     const start = () => { Sfx.init(); this.scene.start('game', { level: 0, score: 0, lives: 3, grenades: 5 }); };
     this.input.keyboard.once('keydown-ENTER', start);
@@ -354,9 +145,9 @@ class GameScene extends Phaser.Scene {
     const L = this.L;
     this.LEN = L.length;
     this.physics.world.setBounds(0, 0, W, this.LEN);
-    this.cameras.main.setBounds(0, 0, W, this.LEN);
+    setupCamera(this);
     this.cameras.main.scrollY = this.LEN - H;
-    this.add.tileSprite(0, 0, W, this.LEN, L.ground).setOrigin(0).setDepth(0);
+    this.view = new View.View(this, this.levelIdx, this.LEN);
 
     this.walls = this.physics.add.staticGroup();
     this.barrels = this.physics.add.staticGroup();
@@ -366,11 +157,12 @@ class GameScene extends Phaser.Scene {
     this.pickups = this.physics.add.group();
     this.civils = this.physics.add.group();
 
-    this.player = this.physics.add.sprite(W / 2, this.LEN - 120, 'marko').setDepth(5);
+    this.player = this.physics.add.sprite(W / 2, this.LEN - 120, empty('marko'));
     this.player.body.setCircle(13, 7, 7);
     this.player.setCollideWorldBounds(true);
     this.facing = -Math.PI / 2;
     this.player.rotation = this.facing;
+    this.view.man(this.player, 'marko');
     this.hp = 100; this.invulnUntil = 0; this.nextShot = 0; this.nextNade = 0;
     this.weapon = 'normal'; this.weaponUntil = 0; this.rescued = 0;
     this.lastMouseMove = -99999; this.nextAmbient = 0;
@@ -388,8 +180,7 @@ class GameScene extends Phaser.Scene {
     const L = this.L, LEN = this.LEN;
 
     for (let i = 0; i < LEN / 160; i++) {
-      this.add.image(rnd(0, W), rnd(FORT_Y + 80, LEN), Math.random() < 0.6 ? 'crater' : 'debris')
-        .setDepth(1).setAlpha(0.8).setAngle(rnd(0, 360)).setScale(rnd(0.6, 1.3));
+      this.view.decor(rnd(0, W), rnd(FORT_Y + 80, LEN));
     }
 
     // Rows of cover. Objects in a row keep 80px apart and rows keep a corridor between them,
@@ -409,7 +200,7 @@ class GameScene extends Phaser.Scene {
       }
       if (Math.random() < 0.35) {
         const spot = this.freeSpot(y - 100, 30);
-        if (spot) this.barrels.create(spot.x, spot.y, 'barrel').setDepth(3);
+        if (spot) this.view.barrel(this.barrels.create(spot.x, spot.y, empty('barrel')));
       }
     }
 
@@ -427,10 +218,11 @@ class GameScene extends Phaser.Scene {
     for (let y = LEN - 900; y > FORT_Y + 600; y -= ri(900, 1300)) {
       const spot = this.freeSpot(y, 34);
       if (!spot) continue;
-      const c = this.civils.create(spot.x, spot.y, 'civil').setDepth(2);
+      const c = this.civils.create(spot.x, spot.y, empty('civil'));
       c.body.setImmovable(true);
-      const label = txt(this, spot.x, spot.y - 26, 'POMOĆ!', 13, '#ffffff').setOrigin(0.5).setDepth(9);
-      this.tweens.add({ targets: label, y: spot.y - 32, duration: 500, yoyo: true, repeat: -1 });
+      this.view.civil(c);
+      const label = body(this, spot.x, spot.y - 48, 'POMOĆ!', 14, '#f4ead2', { strokeThickness: 4 }).setOrigin(0.5).setDepth(24);
+      this.tweens.add({ targets: label, y: spot.y - 54, duration: 500, yoyo: true, repeat: -1 });
       c.setData('label', label);
     }
   }
@@ -448,17 +240,9 @@ class GameScene extends Phaser.Scene {
   }
 
   addObstacle(type, x, y, sz) {
-    if (type === 'building' || type === 'sandbag' || type === 'stonewall') {
-      const key = type === 'building' ? this.L.buildTex : type === 'sandbag' ? 'sandbag' : 'stone';
-      if (type === 'building') this.add.rectangle(x + 7, y + 9, sz.w, sz.h, 0x000000, 0.3).setDepth(2);
-      const o = this.add.tileSprite(x, y, sz.w, sz.h, key).setDepth(3);
-      this.walls.add(o);
-      if (type === 'building') this.add.rectangle(x, y, sz.w, sz.h).setStrokeStyle(4, 0x000000, 0.35).setDepth(3);
-    } else {
-      const o = this.add.image(x, y, type).setDepth(type === 'tree' ? 6 : 3);
-      if (type === 'car') o.setFlipX(Math.random() < 0.5);
-      this.walls.add(o);
-    }
+    const flip = type === 'car' && Math.random() < 0.5;
+    this.walls.add(this.add.rectangle(x, y, sz.w, sz.h).setVisible(false));
+    this.view.cover(type, x, y, sz.w, sz.h, flip);
   }
 
   // A random spot near row y whose square of size `size` is clear of every body.
@@ -471,20 +255,14 @@ class GameScene extends Phaser.Scene {
   }
 
   buildFortress() {
-    const L = this.L, gw = 130, gx = W / 2;
-    this.add.rectangle(W / 2, (FORT_Y - 35) / 2, W, FORT_Y - 35, 0x3a342c, 0.55).setDepth(1);
-    const left = this.add.tileSprite((gx - gw / 2) / 2, FORT_Y, gx - gw / 2, 70, 'fortwall').setDepth(3);
-    const right = this.add.tileSprite(gx + gw / 2 + (W - gx - gw / 2) / 2, FORT_Y, W - gx - gw / 2, 70, 'fortwall').setDepth(3);
-    this.walls.add(left); this.walls.add(right);
-    for (let x = 0; x < W; x += 32) {
-      if (Math.abs(x + 9 - gx) < gw / 2 + 10) continue;
-      this.add.rectangle(x + 9, FORT_Y - 42, 18, 14, 0x7a7262).setDepth(3);
-    }
-    txt(this, gx, FORT_Y - 70, 'NEPRIJATELJSKO UPORIŠTE', 16, '#ffcf8a').setOrigin(0.5).setDepth(3);
+    const L = this.L, gw = FORT_GAP, gx = W / 2, w = gx - gw / 2;
+    for (const x of [w / 2, W - w / 2]) this.walls.add(this.add.rectangle(x, FORT_Y, w, FORT_THICK).setVisible(false));
+    this.view.stronghold(FORT_Y, gw, FORT_THICK);
 
-    const gate = this.enemies.create(gx, FORT_Y, 'gate').setDepth(4);
+    const gate = this.enemies.create(gx, FORT_Y, empty('gate'));
     gate.body.setImmovable(true); gate.body.pushable = false;
     gate.setData({ type: 'gate', hp: L.gateHp, solid: true });
+    this.view.gate(gate);
 
     // Turrets sit just in front of the wall so bullets coming from the south reach them first.
     [180, W - 180, 330, W - 330].slice(0, L.turrets).forEach(x => this.spawnBunker(x, FORT_Y + 40, 16));
@@ -539,46 +317,31 @@ class GameScene extends Phaser.Scene {
     this.keys.M.on('down', () => { Sfx.muted = !Sfx.muted; });
   }
 
-  setupHud() {
-    const fix = o => o.setScrollFactor(0).setDepth(100);
-    fix(this.add.rectangle(W / 2, 20, W, 40, 0x000000, 0.6));
-    this.hudLeft = fix(txt(this, 12, 9, '', 20, '#ffffff'));
-    this.hpBar = fix(this.add.graphics());
-    this.hudMid = fix(txt(this, W / 2 + 40, 9, this.L.short, 20, '#ffe28a').setOrigin(0.5, 0));
-    this.hudRight = fix(txt(this, W - 12, 9, '', 20, '#ffffff').setOrigin(1, 0));
-    this.hudWeapon = fix(txt(this, W / 2, 52, '', 18, '#8fd3ff').setOrigin(0.5, 0));
-    this.progress = fix(this.add.graphics());
-  }
+  setupHud() { this.hud = new Ui.Hud(this, this.L.short); }
 
   updateHud() {
-    this.hudLeft.setText('MARKO ' + '♥'.repeat(Math.max(0, this.lives)));
-    this.hudRight.setText(`BOMBE ${this.grenades}  CIVILI ${this.rescued}  ${String(this.score).padStart(7, '0')}`);
-    const g = this.hpBar; g.clear();
-    g.fillStyle(0x000000, 0.8); g.fillRect(168, 12, 154, 16);
-    const f = Math.max(0, this.hp) / 100;
-    g.fillStyle(f > 0.5 ? 0x4caf50 : f > 0.25 ? 0xe6b422 : 0xd52b1e); g.fillRect(170, 14, 150 * f, 12);
     const left = Math.ceil((this.weaponUntil - this.time.now) / 1000);
-    this.hudWeapon.setText(this.weapon === 'normal' ? '' : `${this.weapon === 'rapid' ? 'BRZA' : 'TROSTRUKA'} PALJBA ${left}s`);
-    const p = this.progress; p.clear();
-    const t = Phaser.Math.Clamp((this.LEN - 120 - this.player.y) / (this.LEN - 120 - FORT_Y), 0, 1);
-    p.fillStyle(0x000000, 0.5); p.fillRect(W - 16, 70, 8, H - 140);
-    p.fillStyle(0xffe28a); p.fillRect(W - 16, 70 + (H - 140) * (1 - t), 8, (H - 140) * t);
+    this.hud.set({
+      lives: this.lives, hp: this.hp, bombs: this.grenades, saved: this.rescued, score: this.score,
+      weapon: this.weapon === 'normal' ? '' : `${this.weapon === 'rapid' ? 'BRZA' : 'TROSTRUKA'} PALJBA ${left}s`,
+      way: Phaser.Math.Clamp((this.LEN - 120 - this.player.y) / (this.LEN - 120 - FORT_Y), 0, 1),
+    });
   }
 
   showIntro() {
     this.state = 'intro';
     this.physics.pause();
-    const L = this.L;
+    const L = this.L, i = this.levelIdx;
     const ui = [
-      this.add.rectangle(W / 2, H / 2, W, H, 0x000000, 0.65),
-      this.add.rectangle(W / 2, H / 2, 780, 340, 0x1d2414, 0.95).setStrokeStyle(3, 0xc9b77a),
-      txt(this, W / 2, H / 2 - 120, L.name, 40, '#ffe28a').setOrigin(0.5),
-      txt(this, W / 2, H / 2 - 72, L.when, 24, '#cccccc').setOrigin(0.5),
-      txt(this, W / 2, H / 2 - 5, L.brief.join('\n'), 20, '#eeeeee', { lineSpacing: 8 }).setOrigin(0.5),
+      this.add.rectangle(W / 2, H / 2, W, H, 0x0e0810, 0.62),
+      Ui.board(this, W / 2 + 2, H / 2 + 12, 860, 590),
+      Ui.card(this, i, 110, 118, 804, 300),
+      this.add.rectangle(W / 2, 268, 804, 300).setStrokeStyle(3, 0x1c1411),
+      txt(this, W / 2, 458, L.name, 38, '#e9c77c').setOrigin(0.5),
+      body(this, W / 2, 500, L.when, 21, '#b9ab8e').setOrigin(0.5),
+      body(this, W / 2, 556, L.brief.join('\n'), 21, '#e6dac0', { lineSpacing: 6 }).setOrigin(0.5),
+      Ui.pulse(this, txt(this, W / 2, 632, 'ENTER ili klik — kreni!', 23, '#e9c77c').setOrigin(0.5)),
     ];
-    const go = txt(this, W / 2, H / 2 + 115, 'ENTER ili klik — kreni!', 24, '#ffe28a').setOrigin(0.5);
-    this.tweens.add({ targets: go, alpha: 0.25, duration: 450, yoyo: true, repeat: -1 });
-    ui.push(go);
     ui.forEach(o => o.setScrollFactor(0).setDepth(200));
     this.introUi = ui;
   }
@@ -594,11 +357,14 @@ class GameScene extends Phaser.Scene {
     if (this.state === 'play') {
       this.state = 'paused';
       this.physics.pause(); this.tweens.pauseAll(); this.time.paused = true;
-      this.pauseText = txt(this, W / 2, H / 2, 'PAUZA\n\nP za nastavak', 40, '#ffe28a').setOrigin(0.5).setScrollFactor(0).setDepth(200);
+      this.pauseUi = [
+        this.add.rectangle(W / 2, H / 2, W, H, 0x0e0810, 0.5), Ui.board(this, W / 2, H / 2, 420, 190),
+        txt(this, W / 2 - 2, H / 2 - 26, 'PAUZA', 44, '#e9c77c').setOrigin(0.5), body(this, W / 2 - 2, H / 2 + 34, 'P za nastavak', 22).setOrigin(0.5),
+      ].map(o => o.setScrollFactor(0).setDepth(200));
     } else if (this.state === 'paused') {
       this.state = 'play';
       this.physics.resume(); this.tweens.resumeAll(); this.time.paused = false;
-      this.pauseText.destroy();
+      this.pauseUi.forEach(o => o.destroy());
     }
   }
 
@@ -634,7 +400,7 @@ class GameScene extends Phaser.Scene {
   }
 
   updatePlayer(time) {
-    const k = this.keys, cam = this.cameras.main, pl = this.player;
+    const k = this.keys, pl = this.player;
     let vx = (k.A.isDown || k.LEFT.isDown ? -1 : 0) + (k.D.isDown || k.RIGHT.isDown ? 1 : 0);
     let vy = (k.W.isDown || k.UP.isDown ? -1 : 0) + (k.S.isDown || k.DOWN.isDown ? 1 : 0);
     const sp = vx && vy ? 210 * Math.SQRT1_2 : 210;
@@ -643,7 +409,7 @@ class GameScene extends Phaser.Scene {
     const ptr = this.input.activePointer;
     if (ptr.isDown) this.lastMouseMove = time;
     if (time - this.lastMouseMove < 2000) {
-      this.facing = Phaser.Math.Angle.Between(pl.x, pl.y, ptr.x + cam.scrollX, ptr.y + cam.scrollY);
+      this.facing = Phaser.Math.Angle.BetweenPoints(pl, this.aimPoint());
     } else if (vx || vy) {
       this.facing = Math.atan2(vy, vx);
     }
@@ -655,21 +421,28 @@ class GameScene extends Phaser.Scene {
     pl.alpha = time < this.invulnUntil ? (Math.floor(time / 80) % 2 ? 0.35 : 1) : 1;
   }
 
+  // where the pointer is in the mission; the canvas is K times larger than the game
+  aimPoint() {
+    const cam = this.cameras.main, ptr = this.input.activePointer;
+    return { x: ptr.x / K + cam.scrollX, y: ptr.y / K + cam.scrollY };
+  }
+
   shoot(time) {
     const pl = this.player, a = this.facing;
     this.nextShot = time + (this.weapon === 'rapid' ? 85 : 170);
     const mx = pl.x + Math.cos(a) * 22, my = pl.y + Math.sin(a) * 22;
     const spread = this.weapon === 'spread' ? [-0.2, 0, 0.2] : [0];
     spread.forEach(d => this.spawnBullet(this.pBullets, 'bullet', mx, my, a + d + rnd(-0.03, 0.03), 720, time + 650, { dmg: 1 }));
-    const flash = this.add.image(mx, my, 'spark').setTint(0xffe08a).setScale(1.6).setDepth(7);
-    this.time.delayedCall(40, () => flash.destroy());
+    this.view.flash(pl, a);
+    this.view.act(pl, 'fire');
     Sfx.shot();
   }
 
   spawnBullet(group, key, x, y, ang, speed, die, data) {
-    const b = group.create(x, y, key).setDepth(6).setRotation(ang);
+    const b = group.create(x, y, empty(key)).setRotation(ang);
     b.body.setVelocity(Math.cos(ang) * speed, Math.sin(ang) * speed);
     b.setData(data); b.setData('die', die);
+    this.view.shot(b, key);
     return b;
   }
 
@@ -683,16 +456,17 @@ class GameScene extends Phaser.Scene {
     const now = this.time.now;
     if (this.state !== 'play' || this.grenades <= 0 || now < this.nextNade) return;
     this.grenades--; this.nextNade = now + 450;
-    const pl = this.player, cam = this.cameras.main, ptr = this.input.activePointer;
+    const pl = this.player, cam = this.cameras.main;
     let dist = 230;
     if (now - this.lastMouseMove < 2000) {
-      dist = Phaser.Math.Clamp(Phaser.Math.Distance.Between(pl.x, pl.y, ptr.x + cam.scrollX, ptr.y + cam.scrollY), 80, 320);
+      dist = Phaser.Math.Clamp(Phaser.Math.Distance.BetweenPoints(pl, this.aimPoint()), 80, 320);
     }
     const tx = Phaser.Math.Clamp(pl.x + Math.cos(this.facing) * dist, 10, W - 10);
     const ty = Math.max(cam.scrollY + 10, pl.y + Math.sin(this.facing) * dist);
-    const g = this.add.image(pl.x, pl.y, 'grenade').setDepth(7);
+    const g = pic(this, pl.x, pl.y, 'grenade').setDepth(26);
     this.tweens.add({ targets: g, x: tx, y: ty, angle: 720, duration: 600, onComplete: () => { g.destroy(); this.explosion(tx, ty, 95, 14, 'nade'); } });
-    this.tweens.add({ targets: g, scale: 2, duration: 300, yoyo: true, ease: 'Quad.Out' });
+    this.tweens.add({ targets: g, scale: 2 * TS, duration: 300, yoyo: true, ease: 'Quad.Out' });
+    this.view.act(pl, 'throw');
     Sfx.throw();
   }
 
@@ -702,6 +476,7 @@ class GameScene extends Phaser.Scene {
     this.invulnUntil = this.time.now + 700;
     this.cameras.main.shake(120, 0.006);
     this.cameras.main.flash(120, 140, 0, 0);
+    this.view.act(this.player, 'hurt');
     Sfx.hurt();
     if (this.hp <= 0) this.die();
   }
@@ -712,8 +487,8 @@ class GameScene extends Phaser.Scene {
     const pl = this.player;
     pl.setVelocity(0, 0).setVisible(false);
     this.boomFx(pl.x, pl.y, 40, false);
-    const corpse = this.add.image(pl.x, pl.y, 'marko').setRotation(pl.rotation + 1.2).setTint(0x777777).setDepth(2);
-    txt(this, W / 2, H / 2, 'MARKO JE POGOĐEN!', 40, '#ff6a5a').setOrigin(0.5).setScrollFactor(0).setDepth(150)
+    const corpse = this.view.fallen(pl, 'marko', false);
+    txt(this, W / 2, H / 2, 'MARKO JE POGOĐEN!', 42, '#d8604a').setOrigin(0.5).setScrollFactor(0).setDepth(150)
       .setData('tmp', true).setName('deathText');
     Sfx.lose();
     this.time.delayedCall(1900, () => {
@@ -761,28 +536,31 @@ class GameScene extends Phaser.Scene {
   }
 
   spawnSoldier(x, y) {
-    const e = this.enemies.create(x, y, 'enemy').setDepth(5);
+    const e = this.enemies.create(x, y, empty('enemy'));
     e.body.setCircle(13, 7, 7);
     e.rotation = Math.PI / 2;
     e.setData({ type: 'soldier', hp: 1, solid: false, speed: rnd(55, 85), nextThink: 0, nextFire: this.time.now + rnd(900, 2000) });
+    this.view.man(e);
     return e;
   }
 
   spawnBunker(x, y, hp) {
-    const e = this.enemies.create(x, y, 'bunker').setDepth(4);
+    const e = this.enemies.create(x, y, empty('bunker'));
     e.body.setSize(54, 54).setImmovable(true);
     e.body.pushable = false;
-    const gun = this.add.image(x, y, 'mg').setOrigin(0.2, 0.5).setDepth(5).setRotation(Math.PI / 2);
+    const gun = this.add.image(x, y, empty('mg')).setRotation(Math.PI / 2);
     e.setData({ type: 'bunker', hp, solid: true, gun, burst: 0, nextFire: this.time.now + rnd(500, 1500) });
+    this.view.nest(e, gun);
     return e;
   }
 
   spawnTank(x, y) {
-    const e = this.enemies.create(x, y, 'tank').setDepth(4);
+    const e = this.enemies.create(x, y, empty('tank'));
     e.body.setSize(48, 72);
     e.body.pushable = false;
-    const gun = this.add.image(x, y, 'turret').setOrigin(15 / 60, 0.5).setDepth(5).setRotation(Math.PI / 2);
-    e.setData({ type: 'tank', hp: 36, solid: true, gun, side: Math.random() < 0.5 ? -1 : 1, nextFire: this.time.now + 2000 });
+    const gun = this.add.image(x, y, empty('turret')).setRotation(Math.PI / 2);
+    e.setData({ type: 'tank', hp: 36, maxHp: 36, solid: true, gun, side: Math.random() < 0.5 ? -1 : 1, nextFire: this.time.now + 2000 });
+    this.view.tank(e, gun);
     return e;
   }
 
@@ -813,12 +591,14 @@ class GameScene extends Phaser.Scene {
         if (canFire && onScreen && time > e.getData('nextFire') && dist < 560) {
           e.setData('nextFire', time + L.enemyFire * rnd(0.7, 1.3));
           this.enemyShot(e.x, e.y, ang + rnd(-0.1, 0.1), 250 + this.levelIdx * 25, 10);
+          this.view.act(e, 'fire');
         }
       } else if (type === 'bunker') {
         gun.rotation = ang;
         if (canFire && onScreen && time > e.getData('nextFire')) {
           let burst = e.getData('burst') || 3;
           this.enemyShot(e.x, e.y, ang + rnd(-0.06, 0.06), 290 + this.levelIdx * 25, 10);
+          this.view.act(e);
           burst--;
           e.setData('burst', burst);
           e.setData('nextFire', time + (burst > 0 ? 170 : L.enemyFire * rnd(1.1, 1.5)));
@@ -837,6 +617,7 @@ class GameScene extends Phaser.Scene {
           const bx = e.x + Math.cos(gun.rotation) * 44, by = e.y - 4 + Math.sin(gun.rotation) * 44;
           this.spawnBullet(this.eBullets, 'shell', bx, by, gun.rotation, 230, time + 4000, { dmg: 25, shell: true });
           this.boomFx(bx, by, 14, false);
+          this.view.act(e);
           Sfx.noise(0.3, 600, 0.4);
         }
       }
@@ -859,27 +640,28 @@ class GameScene extends Phaser.Scene {
 
   killEnemy(e) {
     const type = e.getData('type'), x = e.x, y = e.y;
+    const look = this.view.lookOf(e);
     e.getData('gun')?.destroy();
     e.destroy();
     let pts = 100;
     if (type === 'soldier') {
-      const body = this.add.image(x, y, 'enemy').setRotation(e.rotation + rnd(-1, 1)).setTint(0x5a5a5a).setDepth(1);
-      this.tweens.add({ targets: body, alpha: 0, delay: 2500, duration: 1500, onComplete: () => body.destroy() });
+      this.view.fallen({ x, y, rotation: e.rotation }, look, true);
       if (Math.random() < 0.12) this.dropPickup(x, y);
       Sfx.noise(0.12, 800, 0.2);
     } else if (type === 'bunker') {
       pts = 500;
       this.explosion(x, y, 70, 0, 'fx');
-      this.add.image(x, y, 'debris').setScale(1.6).setDepth(1);
+      this.view.remains(x, y);
       this.dropPickup(x, y);
     } else if (type === 'tank') {
       pts = 1000;
       this.explosion(x, y, 90, 0, 'fx');
-      this.add.image(x, y, 'tank').setTint(0x2a2a2a).setDepth(1);
+      this.view.wreck(x, y);
       this.dropPickup(x, y, 'nade');
     } else if (type === 'gate') {
       pts = 2000;
       this.explosion(x, y, 120, 0, 'fx');
+      this.view.brokenGate();
       this.time.delayedCall(250, () => this.boomFx(x - 40, y + 10, 70, true));
       this.time.delayedCall(500, () => this.boomFx(x + 40, y - 10, 70, true));
       this.missionComplete();
@@ -902,7 +684,7 @@ class GameScene extends Phaser.Scene {
       if (b.active && Phaser.Math.Distance.Between(x, y, b.x, b.y) < r) this.time.delayedCall(120, () => this.explodeBarrel(b));
     });
     if (src === 'barrel' && Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y) < r * 0.8) this.hurt(30);
-    this.add.image(x, y, 'crater').setDepth(1).setScale(r / 50).setAngle(rnd(0, 360));
+    this.view.crater(x, y, r);
   }
 
   explodeBarrel(b) {
@@ -913,19 +695,8 @@ class GameScene extends Phaser.Scene {
   }
 
   boomFx(x, y, r, big) {
-    const flash = this.add.circle(x, y, r * 0.4, 0xfff2b0, 0.9).setDepth(8);
-    this.tweens.add({ targets: flash, scale: 2.5, alpha: 0, duration: 300, onComplete: () => flash.destroy() });
-    const p = this.add.particles(x, y, 'spark', {
-      speed: { min: 40, max: r * 3 }, lifespan: { min: 200, max: 550 }, scale: { start: r / 40, end: 0 },
-      tint: [0xffd25a, 0xff8a2a, 0xff4a1a, 0x777777], emitting: false,
-    }).setDepth(8);
-    p.explode(Math.round(10 + r / 4));
-    this.time.delayedCall(700, () => p.destroy());
+    this.view.boom(x, y, r, big);
     if (!big) return;
-    for (let i = 0; i < 4; i++) {
-      const s = this.add.image(x + rnd(-r / 3, r / 3), y + rnd(-r / 3, r / 3), 'smoke').setTint(0x555555).setAlpha(0.6).setScale(r / 50).setDepth(8);
-      this.tweens.add({ targets: s, y: s.y - rnd(20, 50), scale: r / 25, alpha: 0, duration: rnd(700, 1200), onComplete: () => s.destroy() });
-    }
     this.cameras.main.shake(160, Math.min(0.012, 0.004 * r / 60));
     Sfx.boom();
   }
@@ -935,7 +706,8 @@ class GameScene extends Phaser.Scene {
   dropPickup(x, y, kind) {
     kind = kind || pick(['nade', 'nade', 'nade', 'med', 'med', 'rapid', 'spread']);
     const key = { nade: 'nadebox', med: 'medkit', rapid: 'rapid', spread: 'spread' }[kind];
-    const it = this.pickups.create(x, y, key).setDepth(2);
+    const it = this.pickups.create(x, y, empty(key));
+    this.view.pickup(it, key);
     it.setData('kind', kind);
     this.tweens.add({ targets: it, scale: 1.15, duration: 400, yoyo: true, repeat: -1 });
   }
@@ -950,7 +722,7 @@ class GameScene extends Phaser.Scene {
       this.weapon = kind; this.weaponUntil = this.time.now + 12000;
       label = kind === 'rapid' ? 'BRZA PALJBA!' : 'TROSTRUKA PALJBA!';
     }
-    this.floatText(it.x, it.y - 10, label, '#8fd3ff');
+    this.floatText(it.x, it.y - 10, label, '#f0c46a');
     it.destroy();
     Sfx.pickup();
   }
@@ -960,13 +732,13 @@ class GameScene extends Phaser.Scene {
     c.getData('label').destroy();
     this.rescued++;
     this.score += 500;
-    this.floatText(c.x, c.y - 20, 'CIVIL SPAŠEN! +500', '#9dff8a');
+    this.floatText(c.x, c.y - 20, 'CIVIL SPAŠEN! +500', '#c3cf8e');
     this.tweens.add({ targets: c, y: c.y + 60, alpha: 0, duration: 900, onComplete: () => c.destroy() });
     c.body.enable = false;
     Sfx.rescue();
   }
 
-  floatText(x, y, s, color = '#ffe28a') {
+  floatText(x, y, s, color = '#e9c77c') {
     const t = txt(this, x, y, s, 18, color).setOrigin(0.5).setDepth(50);
     this.tweens.add({ targets: t, y: y - 40, alpha: 0, duration: 1000, onComplete: () => t.destroy() });
   }
@@ -991,10 +763,10 @@ class GameScene extends Phaser.Scene {
     const last = this.levelIdx === LEVELS.length - 1;
     this.time.delayedCall(900, () => {
       [
-        this.add.rectangle(W / 2, H / 2, 640, 240, 0x1d2414, 0.95).setStrokeStyle(3, 0xc9b77a),
-        txt(this, W / 2, H / 2 - 60, 'MISIJA IZVRŠENA!', 44, '#ffe28a').setOrigin(0.5),
-        txt(this, W / 2, H / 2 + 10, `Spašeno civila: ${this.rescued}\nBonus: ${bonus}`, 24, '#ffffff', { lineSpacing: 8 }).setOrigin(0.5),
-        txt(this, W / 2, H / 2 + 80, last ? 'Kninska tvrđava je slobodna...' : 'Sljedeća misija uskoro...', 18, '#cccccc').setOrigin(0.5),
+        Ui.board(this, W / 2 + 2, H / 2 + 2, 660, 270),
+        txt(this, W / 2, H / 2 - 74, 'MISIJA IZVRŠENA!', 44, '#e9c77c').setOrigin(0.5),
+        body(this, W / 2, H / 2 + 4, `Spašeno civila: ${this.rescued}\nBonus: ${bonus}`, 26, '#efe3c6', { lineSpacing: 6 }).setOrigin(0.5),
+        body(this, W / 2, H / 2 + 78, last ? 'Kninska tvrđava je slobodna...' : 'Sljedeća misija uskoro...', 19, '#b9ab8e').setOrigin(0.5),
       ].forEach(o => o.setScrollFactor(0).setDepth(200));
     });
     this.time.delayedCall(4200, () => {
@@ -1007,14 +779,20 @@ class GameScene extends Phaser.Scene {
 class OverScene extends Phaser.Scene {
   constructor() { super('over'); }
   create(d) {
-    this.add.rectangle(W / 2, H / 2, W, H, 0x120c0a);
-    txt(this, W / 2, 230, 'KRAJ IGRE', 84, '#ff6a5a', { strokeThickness: 10 }).setOrigin(0.5);
-    txt(this, W / 2, 330, `Misija nije uspjela: ${LEVELS[d.level].short}`, 26, '#dddddd').setOrigin(0.5);
-    txt(this, W / 2, 380, `Bodovi: ${d.score}`, 30, '#ffe28a').setOrigin(0.5);
+    setupCamera(this);
+    Ui.place(this, 0).setTint(0x4a4658);
+    Ui.embers(this, 500, 760, 320);
+    Ui.vignette(this);
+    pic(this, 512, 742, 'helmet').setOrigin(0.5, 0.96).setScale(TS * 0.72);
+    [[424, 744, 'candle', 1.2], [608, 748, 'candle2', 1.3], [648, 738, 'candle', 1]].forEach(l => Ui.lantern(this, ...l));
+    txt(this, W / 2, 130, 'KRAJ IGRE', 88, '#d8604a').setOrigin(0.5);
+    Ui.board(this, W / 2 + 2, 366, 660, 300);
+    body(this, W / 2, 270, `Misija nije uspjela: ${LEVELS[d.level].short}`, 25).setOrigin(0.5);
+    txt(this, W / 2, 326, `Bodovi: ${d.score}`, 36, '#e9c77c').setOrigin(0.5);
     if (window.Leaderboard) Leaderboard.gameOver({ game: 'commando', score: d.score });
-    const go = txt(this, W / 2, 520, 'ENTER ili klik — pokušaj ponovno ovu misiju', 24, '#ffffff').setOrigin(0.5);
-    txt(this, W / 2, 570, 'ESC — glavni izbornik', 20, '#999999').setOrigin(0.5);
-    this.tweens.add({ targets: go, alpha: 0.25, duration: 500, yoyo: true, repeat: -1 });
+    const go = txt(this, W / 2, 402, 'ENTER ili klik — pokušaj ponovno ovu misiju', 21).setOrigin(0.5);
+    body(this, W / 2, 450, 'ESC — glavni izbornik', 19, '#b9ab8e').setOrigin(0.5);
+    Ui.pulse(this, go);
     const retry = () => this.scene.start('game', { level: d.level, score: 0, lives: 3, grenades: 5 });
     this.input.keyboard.once('keydown-ENTER', retry);
     this.input.once('pointerdown', retry);
@@ -1025,49 +803,42 @@ class OverScene extends Phaser.Scene {
 class VictoryScene extends Phaser.Scene {
   constructor() { super('victory'); }
   create(d) {
-    const g = this.add.graphics();
-    g.fillGradientStyle(0x1e3c78, 0x1e3c78, 0xf2a65a, 0xf2a65a, 1); g.fillRect(0, 0, W, 600);
-    g.fillStyle(0xffd27a, 0.9); g.fillCircle(830, 485, 60);
-    g.fillStyle(0x3d5a2a);
-    g.fillPoints([{ x: 0, y: 560 }, { x: 200, y: 470 }, { x: 380, y: 410 }, { x: 512, y: 380 }, { x: 650, y: 410 }, { x: 820, y: 480 }, { x: W, y: 540 }, { x: W, y: H }, { x: 0, y: H }], true);
-    g.fillStyle(0x7a7264);
-    g.fillRect(380, 300, 264, 100);
-    for (let x = 380; x < 644; x += 24) g.fillRect(x, 288, 14, 14);
-    g.fillRect(470, 230, 84, 80);
-    for (let x = 470; x < 554; x += 21) g.fillRect(x, 218, 12, 14);
-    g.fillStyle(0x4a443a); g.fillRect(496, 345, 32, 55); g.fillRect(500, 250, 10, 18); g.fillRect(514, 250, 10, 18);
-    g.fillStyle(0xdddddd); g.fillRect(510, 80, 4, 140);
-
-    const flag = this.add.graphics({ x: 514, y: 160 });
-    drawFlag(flag, 0, 0, 110, 55);
-    this.tweens.add({ targets: flag, y: 82, duration: 4000, ease: 'Sine.Out' });
-    this.tweens.add({ targets: flag, scaleY: 0.93, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-
-    this.add.image(560, 420, 'marko').setAngle(-90).setScale(1.4);
-
-    this.add.rectangle(W / 2, 664, W, 208, 0x000000, 0.6);
-    txt(this, W / 2, 595, 'POBJEDA!', 56, '#ffe28a', { strokeThickness: 8 }).setOrigin(0.5);
-    txt(this, W / 2, 650, 'Kolovoz 1995. — Marko je podigao hrvatsku zastavu na kninskoj tvrđavi.', 20, '#ffffff').setOrigin(0.5);
-    txt(this, W / 2, 680, 'Hvala svim hrvatskim braniteljima.', 20, '#cccccc').setOrigin(0.5);
-    txt(this, W / 2, 715, `Bodovi: ${d.score}`, 24, '#ffe28a').setOrigin(0.5);
+    setupCamera(this);
+    Ui.place(this, 2);
+    const top = Places.banner.y - 118;
+    this.flag = new Ui.Flag(this, Places.banner.x + 3, top + 96, 0.9);
+    this.tweens.add({ targets: this.flag, y: top, duration: 4000, ease: 'Sine.Out' });
+    pic(this, 590, 470, 'marko-big').setOrigin(0.44, 0.9).setScale(TS * 0.36);
+    Ui.board(this, W / 2 + 2, 666, 900, 210);
+    txt(this, W / 2, 604, 'POBJEDA!', 50, '#e9c77c').setOrigin(0.5);
+    body(this, W / 2, 646, 'Kolovoz 1995. — Marko je podigao hrvatsku zastavu na kninskoj tvrđavi.', 21).setOrigin(0.5);
+    body(this, W / 2, 675, 'Hvala svim hrvatskim braniteljima.', 21, '#cdbf9f').setOrigin(0.5);
+    txt(this, W / 2, 707, `Bodovi: ${d.score}`, 23, '#e9c77c').setOrigin(0.5);
     if (window.Leaderboard) Leaderboard.gameOver({ game: 'commando', score: d.score });
-    txt(this, W / 2, 748, 'ENTER — glavni izbornik', 16, '#999999').setOrigin(0.5);
+    body(this, W / 2, 738, 'ENTER — glavni izbornik', 16, '#b9ab8e').setOrigin(0.5);
     Sfx.win();
     this.time.delayedCall(1500, () => {
       this.input.keyboard.once('keydown-ENTER', () => this.scene.start('menu'));
       this.input.once('pointerdown', () => this.scene.start('menu'));
     });
   }
+  update(time) { this.flag.update(time); }
 }
 
-new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: W,
-  height: H,
-  backgroundColor: '#000000',
-  audio: { noAudio: true },
-  physics: { default: 'arcade', arcade: { debug: false } },
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  scene: [BootScene, MenuScene, GameScene, OverScene, VictoryScene],
+// The lettering is baked into pictures, so the fonts have to be there first.
+const fonts = document.fonts
+  ? Promise.race([Promise.all(['20px "Alfa Slab One"', '800 20px Nunito'].flatMap(f => ['AZaz09', 'ČĆŽŠĐčćžšđ'].map(t => document.fonts.load(f, t)))), new Promise(r => setTimeout(r, 3000))]).catch(() => {})
+  : Promise.resolve();
+fonts.then(() => {
+  window.game = new Phaser.Game({
+    type: Phaser.AUTO,
+    parent: 'game',
+    width: W * K,
+    height: H * K,
+    backgroundColor: '#140d10',
+    audio: { noAudio: true },
+    physics: { default: 'arcade', arcade: { debug: false } },
+    scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
+    scene: [BootScene, MenuScene, GameScene, OverScene, VictoryScene],
+  });
 });
